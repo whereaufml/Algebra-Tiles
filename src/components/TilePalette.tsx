@@ -1,29 +1,29 @@
 import React from 'react';
 import { ChevronLeft, ChevronRight, Plus } from 'lucide-react';
 import { TileSign, TileType } from '../types/algebra';
+import { useLanguage } from '../i18n/LanguageContext';
+import { getPaletteTileName } from '../i18n/workshopI18n';
 import { TileVisual, getTileLabel } from './Tile';
 
 export interface PaletteTileSpec {
   type: TileType;
   sign: TileSign;
   family: 'x' | 'y';
-  name: string;
-  description: string;
 }
 
 export const PALETTE_TILES: PaletteTileSpec[] = [
-  { type: 'x2', sign: 1, family: 'x', name: '+x² Tile', description: 'Positive 5×5 square' },
-  { type: 'x2', sign: -1, family: 'x', name: '−x² Tile', description: 'Negative 5×5 square' },
-  { type: 'x', sign: 1, family: 'x', name: '+x Tile', description: 'Positive 5×2 bar' },
-  { type: 'x', sign: -1, family: 'x', name: '−x Tile', description: 'Negative 5×2 bar' },
-  { type: '1', sign: 1, family: 'x', name: '+1 Unit Tile', description: 'Positive 2×2 unit' },
-  { type: '1', sign: -1, family: 'x', name: '−1 Unit Tile', description: 'Negative 2×2 unit' },
-  { type: 'y', sign: 1, family: 'y', name: '+y Tile', description: 'Positive 7×2 bar' },
-  { type: 'y', sign: -1, family: 'y', name: '−y Tile', description: 'Negative 7×2 bar' },
-  { type: 'xy', sign: 1, family: 'y', name: '+xy Tile', description: 'Positive 5×7 rectangle' },
-  { type: 'xy', sign: -1, family: 'y', name: '−xy Tile', description: 'Negative 5×7 rectangle' },
-  { type: 'y2', sign: 1, family: 'y', name: '+y² Tile', description: 'Positive 7×7 square' },
-  { type: 'y2', sign: -1, family: 'y', name: '−y² Tile', description: 'Negative 7×7 square' },
+  { type: 'x2', sign: 1, family: 'x' },
+  { type: 'x2', sign: -1, family: 'x' },
+  { type: 'x', sign: 1, family: 'x' },
+  { type: 'x', sign: -1, family: 'x' },
+  { type: '1', sign: 1, family: 'x' },
+  { type: '1', sign: -1, family: 'x' },
+  { type: 'y', sign: 1, family: 'y' },
+  { type: 'y', sign: -1, family: 'y' },
+  { type: 'xy', sign: 1, family: 'y' },
+  { type: 'xy', sign: -1, family: 'y' },
+  { type: 'y2', sign: 1, family: 'y' },
+  { type: 'y2', sign: -1, family: 'y' },
 ];
 
 export interface ActivePaletteDrag {
@@ -59,6 +59,7 @@ export const TilePalette: React.FC<TilePaletteProps> = ({
   onToggleCollapse,
   defaultFamilyTab,
 }) => {
+  const { lang, t } = useLanguage();
   const [familyTab, setFamilyTab] = React.useState<'all' | 'x' | 'y'>(
     defaultFamilyTab ?? (variant === 'drawer' ? 'x' : 'all')
   );
@@ -164,27 +165,27 @@ export const TilePalette: React.FC<TilePaletteProps> = ({
   if (variant === 'sidebar' && collapsed) {
     return (
       <aside
-        aria-label="Algebra Tile Palette (Collapsed)"
+        aria-label={t.palette.title}
         className="flex h-full flex-col items-center gap-2 rounded-2xl border border-[#E5E0F3] bg-white p-2 shadow-xs"
       >
         <button
           type="button"
           onClick={onToggleCollapse}
-          aria-label="Expand Tile Palette"
-          title="Expand Tile Palette"
-          className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-[#E5E0F3] bg-[#F7F5FC] text-[#39286F] hover:bg-[#EAE3F9]"
+          aria-label={t.palette.expandAria}
+          title={t.palette.expandAria}
+          className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-[#E5E0F3] bg-[#F7F5FC] text-[#39286F] hover:bg-[#EAE3F9] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#39286F]"
         >
           <ChevronRight className="h-4 w-4" />
         </button>
         <span className="mt-2 [writing-mode:vertical-rl] rotate-180 text-[11px] font-bold tracking-wider text-[#5943A8]">
-          TILE PALETTE
+          {t.palette.collapsedLabel}
         </span>
       </aside>
     );
   }
 
-  const xTiles = PALETTE_TILES.filter((t) => t.family === 'x');
-  const yTiles = PALETTE_TILES.filter((t) => t.family === 'y');
+  const xTiles = PALETTE_TILES.filter((item) => item.family === 'x');
+  const yTiles = PALETTE_TILES.filter((item) => item.family === 'y');
 
   const renderTileGrid = (items: PaletteTileSpec[]) => (
     <div
@@ -198,6 +199,7 @@ export const TilePalette: React.FC<TilePaletteProps> = ({
         const isSelected =
           selectedSpec?.type === item.type && selectedSpec?.sign === item.sign;
         const label = getTileLabel(item.type, item.sign);
+        const tileName = getPaletteTileName(item.type, item.sign, lang);
         return (
           <div
             key={`${item.type}-${item.sign}`}
@@ -225,7 +227,7 @@ export const TilePalette: React.FC<TilePaletteProps> = ({
                   }
                 }}
                 className="cursor-grab active:cursor-grabbing"
-                ariaLabel={`Select or drag ${item.name} (${label})`}
+                ariaLabel={t.palette.selectOrDragAria(tileName, label)}
               />
             </div>
 
@@ -236,7 +238,7 @@ export const TilePalette: React.FC<TilePaletteProps> = ({
               <button
                 type="button"
                 onClick={() => onQuickAdd(item.type, item.sign)}
-                aria-label={`Quick add ${item.name}`}
+                aria-label={t.palette.quickAddAria(tileName)}
                 className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#5943A8] text-white transition-colors hover:bg-[#39286F] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#39286F]"
               >
                 <Plus className="h-3.5 w-3.5" />
@@ -250,7 +252,7 @@ export const TilePalette: React.FC<TilePaletteProps> = ({
 
   return (
     <aside
-      aria-label="Algebra Tile Palette"
+      aria-label={t.palette.title}
       className={
         variant === 'drawer'
           ? 'flex flex-col gap-3'
@@ -261,17 +263,17 @@ export const TilePalette: React.FC<TilePaletteProps> = ({
         <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#F0ECF9]">
           <div>
             <h3 className="text-xs font-extrabold tracking-wide text-[#39286F] uppercase">
-              Tile Palette
+              {t.palette.title}
             </h3>
-            <p className="text-[11px] text-slate-500">Drag onto canvas or tap +</p>
+            <p className="text-[11px] text-slate-500">{t.palette.dragOrTap}</p>
           </div>
           {onToggleCollapse && (
             <button
               type="button"
               onClick={onToggleCollapse}
-              aria-label="Collapse Tile Palette"
-              title="Collapse Tile Palette"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#E5E0F3] bg-[#F7F5FC] text-[#39286F] hover:bg-[#EAE3F9]"
+              aria-label={t.palette.collapseAria}
+              title={t.palette.collapseAria}
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#E5E0F3] bg-[#F7F5FC] text-[#39286F] hover:bg-[#EAE3F9] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#39286F]"
             >
               <ChevronLeft className="h-4 w-4" />
             </button>
@@ -282,16 +284,16 @@ export const TilePalette: React.FC<TilePaletteProps> = ({
       {/* Family filter tabs */}
       <div
         role="tablist"
-        aria-label="Tile family filter"
+        aria-label={t.palette.familyFilterAria}
         className={`grid gap-1 rounded-xl border border-[#E5E0F3] bg-[#F7F5FC] p-1 ${
           variant === 'drawer' ? 'grid-cols-2' : 'mt-2 grid-cols-3'
         }`}
       >
         {(
           [
-            ...(variant === 'sidebar' ? [{ id: 'all', label: 'All' }] : []),
-            { id: 'x', label: 'X Family' },
-            { id: 'y', label: 'Y Family' },
+            ...(variant === 'sidebar' ? [{ id: 'all', label: t.palette.all }] : []),
+            { id: 'x', label: t.palette.xFamily },
+            { id: 'y', label: t.palette.yFamily },
           ] as Array<{ id: 'all' | 'x' | 'y'; label: string }>
         ).map((tab) => (
           <button
@@ -300,7 +302,7 @@ export const TilePalette: React.FC<TilePaletteProps> = ({
             role="tab"
             aria-selected={familyTab === tab.id}
             onClick={() => setFamilyTab(tab.id)}
-            className={`rounded-lg px-2 py-1.5 text-[11px] font-bold transition-colors ${
+            className={`rounded-lg px-2 py-1.5 text-[11px] font-bold transition-colors whitespace-nowrap ${
               familyTab === tab.id
                 ? 'bg-[#5943A8] text-white shadow-xs'
                 : 'text-slate-700 hover:text-[#39286F]'
@@ -314,10 +316,10 @@ export const TilePalette: React.FC<TilePaletteProps> = ({
       {/* Scrollable Palette Body */}
       <div className="mt-2.5 flex-1 space-y-3.5 overflow-y-auto pr-0.5">
         {(familyTab === 'all' || familyTab === 'x') && (
-          <section aria-label="X Family Tiles">
+          <section aria-label={t.palette.xFamily}>
             <div className="mb-1.5 flex items-center justify-between">
               <span className="text-[11px] font-bold uppercase tracking-wider text-[#077D66]">
-                X Family
+                {t.palette.xFamily}
               </span>
               <span className="text-[10px] font-medium text-slate-500">x², x, 1</span>
             </div>
@@ -327,20 +329,18 @@ export const TilePalette: React.FC<TilePaletteProps> = ({
 
         {(familyTab === 'all' || familyTab === 'y') && (
           <section
-            aria-label="Y Family Tiles"
+            aria-label={t.palette.yFamily}
             className="rounded-xl border border-[#6C4CF6]/20 bg-[#FAF8FF] p-2"
           >
             <div className="mb-1.5 flex items-center justify-between gap-1">
               <span className="text-[11px] font-bold uppercase tracking-wider text-[#5B3CE0]">
-                Y Family
+                {t.palette.yFamily}
               </span>
-              <span className="rounded-md bg-[#EFEAFD] px-1.5 py-0.5 text-[10px] font-semibold text-[#4E31C9]">
-                Explore y tiles
+              <span className="text-[10px] font-semibold text-[#4E31C9]">
+                {t.palette.yFamilyTag}
               </span>
             </div>
-            <p className="mb-2 text-[10px] text-slate-600">
-              Additional tile family (y, xy, y²) for multi-variable exploration.
-            </p>
+            <p className="mb-2 text-[10px] text-slate-600">{t.palette.yFamilySubtitle}</p>
             {renderTileGrid(yTiles)}
           </section>
         )}
@@ -348,11 +348,11 @@ export const TilePalette: React.FC<TilePaletteProps> = ({
 
       {selectedSpec && (
         <div className="mt-2 rounded-xl border border-[#5943A8]/30 bg-[#F7F5FC] p-2 text-xs text-[#39286F]">
-          Tap Mode active: <strong>{getTileLabel(selectedSpec.type, selectedSpec.sign)}</strong>.
-          Tap canvas to place tile.
+          {t.palette.tapModeActive}{' '}
+          <strong>{getTileLabel(selectedSpec.type, selectedSpec.sign)}</strong>.{' '}
+          {t.palette.tapCanvasPrompt}
         </div>
       )}
     </aside>
   );
 };
-

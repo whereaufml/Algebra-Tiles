@@ -1,4 +1,5 @@
 import {
+  AppLanguage,
   EquationState,
   ExpressionSummary,
   Tile,
@@ -272,14 +273,20 @@ export function saveWorkspaceSession(
   }
 }
 
-export function loadWorkspaceSession(customStorage?: StorageLike): WorkspaceLoadResult {
+export function loadWorkspaceSession(
+  customStorage?: StorageLike,
+  lang: AppLanguage = 'en'
+): WorkspaceLoadResult {
   const storage = getSafeStorage(customStorage);
   if (!storage) {
     return {
       session: null,
       status: 'unavailable',
       hasRecoverableWork: false,
-      errorMessage: 'LocalStorage is unavailable in this browser.',
+      errorMessage:
+        lang === 'id'
+          ? 'LocalStorage tidak tersedia pada peramban ini.'
+          : 'LocalStorage is unavailable in this browser.',
     };
   }
 
@@ -291,7 +298,8 @@ export function loadWorkspaceSession(customStorage?: StorageLike): WorkspaceLoad
       session: null,
       status: 'unavailable',
       hasRecoverableWork: false,
-      errorMessage: 'Failed to read local storage.',
+      errorMessage:
+        lang === 'id' ? 'Gagal membaca penyimpanan lokal.' : 'Failed to read local storage.',
     };
   }
 
@@ -310,7 +318,10 @@ export function loadWorkspaceSession(customStorage?: StorageLike): WorkspaceLoad
         session: null,
         status: 'corrupted',
         hasRecoverableWork: false,
-        errorMessage: 'Saved workspace data format is invalid.',
+        errorMessage:
+          lang === 'id'
+            ? 'Format data workspace tersimpan tidak valid.'
+            : 'Saved workspace data format is invalid.',
       };
     }
 
@@ -319,7 +330,10 @@ export function loadWorkspaceSession(customStorage?: StorageLike): WorkspaceLoad
         session: null,
         status: 'corrupted',
         hasRecoverableWork: false,
-        errorMessage: `Unrecognized workspace data version (${String(parsed.version)}).`,
+        errorMessage:
+          lang === 'id'
+            ? `Versi data workspace tidak dikenali (${String(parsed.version)}).`
+            : `Unrecognized workspace data version (${String(parsed.version)}).`,
       };
     }
 
@@ -328,7 +342,10 @@ export function loadWorkspaceSession(customStorage?: StorageLike): WorkspaceLoad
         session: null,
         status: 'corrupted',
         hasRecoverableWork: false,
-        errorMessage: 'Saved workspace mode is invalid.',
+        errorMessage:
+          lang === 'id'
+            ? 'Mode workspace tersimpan tidak valid.'
+            : 'Saved workspace mode is invalid.',
       };
     }
 
@@ -343,7 +360,10 @@ export function loadWorkspaceSession(customStorage?: StorageLike): WorkspaceLoad
         session: null,
         status: 'corrupted',
         hasRecoverableWork: false,
-        errorMessage: 'Saved workspace tile history is corrupted or incomplete.',
+        errorMessage:
+          lang === 'id'
+            ? 'Riwayat ubin workspace tersimpan rusak atau tidak lengkap.'
+            : 'Saved workspace tile history is corrupted or incomplete.',
       };
     }
 
@@ -356,7 +376,10 @@ export function loadWorkspaceSession(customStorage?: StorageLike): WorkspaceLoad
         session: null,
         status: 'corrupted',
         hasRecoverableWork: false,
-        errorMessage: 'Saved equation board history is corrupted or incomplete.',
+        errorMessage:
+          lang === 'id'
+            ? 'Riwayat papan persamaan tersimpan rusak atau tidak lengkap.'
+            : 'Saved equation board history is corrupted or incomplete.',
       };
     }
 
@@ -417,7 +440,10 @@ export function loadWorkspaceSession(customStorage?: StorageLike): WorkspaceLoad
       session: null,
       status: 'corrupted',
       hasRecoverableWork: false,
-      errorMessage: 'Workspace data in LocalStorage is corrupted and cannot be read.',
+      errorMessage:
+        lang === 'id'
+          ? 'Data workspace di LocalStorage rusak dan tidak dapat dibaca.'
+          : 'Workspace data in LocalStorage is corrupted and cannot be read.',
     };
   }
 }

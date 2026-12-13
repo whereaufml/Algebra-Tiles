@@ -1,4 +1,4 @@
-import { Tile, TileSign, TileType } from '../types/algebra';
+import { AppLanguage, Tile, TileSign, TileType } from '../types/algebra';
 import {
   canFormZeroPair,
   createTile,
@@ -459,7 +459,8 @@ export function stackZeroPair(
   movingId: string,
   targetId: string,
   boardWidth = 540,
-  boardHeight = 340
+  boardHeight = 340,
+  lang: AppLanguage = 'en'
 ): { valid: boolean; tiles: Tile[]; zeroPairId?: string; explanation: string } {
   const a = tiles.find((t) => t.id === movingId);
   const b = tiles.find((t) => t.id === targetId);
@@ -467,9 +468,20 @@ export function stackZeroPair(
     return {
       valid: false,
       tiles,
-      explanation: a && b && a.type !== b.type
-        ? `Cannot stack ${getTermLabel(a.type)} with ${getTermLabel(b.type)} as a Zero Pair because they are unlike terms.`
-        : 'A zero pair requires two like tiles with opposite signs (+ and −).',
+      explanation:
+        a && b && a.type !== b.type
+          ? lang === 'id'
+            ? `Tidak dapat menumpuk ${getTermLabel(a.type, lang)} dengan ${getTermLabel(
+                b.type,
+                lang
+              )} sebagai Pasangan Nol karena berbeda suku.`
+            : `Cannot stack ${getTermLabel(a.type, lang)} with ${getTermLabel(
+                b.type,
+                lang
+              )} as a Zero Pair because they are unlike terms.`
+          : lang === 'id'
+          ? 'Pasangan nol memerlukan dua ubin sejenis dengan tanda berlawanan (+ dan −).'
+          : 'A zero pair requires two like tiles with opposite signs (+ and −).',
     };
   }
 
@@ -515,7 +527,10 @@ export function stackZeroPair(
     valid: true,
     tiles: next,
     zeroPairId,
-    explanation: `Tiles +${term} and −${term} are stacked as a Zero Pair! Click "Match Zero Pairs" to cancel (= 0) or "Separate" to unstack.`,
+    explanation:
+      lang === 'id'
+        ? `Ubin +${term} dan −${term} bertumpuk sebagai Pasangan Nol! Klik "Pasangkan Pasangan Nol" untuk meniadakan (= 0) atau "Pisahkan" untuk melepas tumpukan.`
+        : `Tiles +${term} and −${term} are stacked as a Zero Pair! Click "Match Zero Pairs" to cancel (= 0) or "Separate" to unstack.`,
   };
 }
 
@@ -554,11 +569,15 @@ export function separateZeroPair(
   tiles: Tile[],
   zeroPairId: string,
   boardWidth = 540,
-  boardHeight = 340
+  boardHeight = 340,
+  lang: AppLanguage = 'en'
 ): { tiles: Tile[]; explanation: string } {
   const members = tiles.filter((t) => t.zeroPairId === zeroPairId);
   if (members.length === 0) {
-    return { tiles, explanation: 'Zero pair not found.' };
+    return {
+      tiles,
+      explanation: lang === 'id' ? 'Pasangan nol tidak ditemukan.' : 'Zero pair not found.',
+    };
   }
   const pos = members.find((t) => t.sign === 1) || members[0];
   const neg = members.find((t) => t.id !== pos.id) || members[1];
@@ -581,13 +600,17 @@ export function separateZeroPair(
   const term = getTermSymbol(pos.type);
   return {
     tiles: next,
-    explanation: `Unstacked +${term} and −${term} back into two separate tiles.`,
+    explanation:
+      lang === 'id'
+        ? `Memisahkan kembali +${term} dan −${term} menjadi dua ubin terpisah.`
+        : `Unstacked +${term} and −${term} back into two separate tiles.`,
   };
 }
 
 export function eliminateZeroPairStack(
   tiles: Tile[],
-  zeroPairId: string
+  zeroPairId: string,
+  lang: AppLanguage = 'en'
 ): { tiles: Tile[]; activeTiles: Tile[]; removedCount: number; explanation: string } {
   const members = tiles.filter((t) => isTileActive(t) && t.zeroPairId === zeroPairId);
   if (members.length === 0) {
@@ -595,7 +618,8 @@ export function eliminateZeroPairStack(
       tiles,
       activeTiles: tiles.filter(isTileActive),
       removedCount: 0,
-      explanation: 'Active zero pair not found.',
+      explanation:
+        lang === 'id' ? 'Pasangan nol aktif tidak ditemukan.' : 'Active zero pair not found.',
     };
   }
   const term = getTermSymbol(members[0].type);
@@ -605,22 +629,23 @@ export function eliminateZeroPairStack(
       : t
   );
   const activeTiles = next.filter(isTileActive);
+  const nextExpr = formatExpression(next, true);
 
   return {
     tiles: next,
     activeTiles,
     removedCount: 1,
-    explanation: `Nice! Zero pair +${term} and −${term} cancelled out (= 0). Both tiles are now faded and no longer counted; remaining active expression: ${formatExpression(
-      next,
-      true
-    )}.`,
+    explanation:
+      lang === 'id'
+        ? `Bagus! Pasangan nol +${term} dan −${term} saling meniadakan (= 0). Kedua ubin kini tampil samar dan tidak lagi dihitung; ekspresi aktif tersisa: ${nextExpr}.`
+        : `Nice! Zero pair +${term} and −${term} cancelled out (= 0). Both tiles are now faded and no longer counted; remaining active expression: ${nextExpr}.`,
   };
 }
 
 export interface ZeroPairInspectionResult {
   mode: 'selected' | 'hover';
   kind: 'zero-pair' | 'cancelled';
-  label: 'Zero Pair (= 0)' | 'Cancelled (= 0)';
+  label: string;
   termLabel: string;
   zeroPairId: string | null;
   tileIds: string[];
@@ -661,9 +686,13 @@ export function resolveZeroPairInspection(
   tiles: Tile[],
   selectedIds: string[],
   hoveredTileId: string | null,
-  zeroPairStacksInput?: ZeroPairStackView[]
+  zeroPairStacksInput?: ZeroPairStackView[],
+  lang: AppLanguage = 'en'
 ): ZeroPairInspectionResult | null {
   const stacks = zeroPairStacksInput ?? computeZeroPairStacks(tiles);
+  const zeroPairLabel = lang === 'id' ? 'Pasangan Nol (= 0)' : 'Zero Pair (= 0)';
+  const cancelledLabel = lang === 'id' ? 'Ditiadakan (= 0)' : 'Cancelled (= 0)';
+  const cancelledWord = lang === 'id' ? 'ditiadakan' : 'cancelled';
 
   const inspectSingleTileId = (
     tileId: string,
@@ -681,11 +710,11 @@ export function resolveZeroPairInspection(
       return {
         mode,
         kind: 'cancelled',
-        label: 'Cancelled (= 0)',
+        label: cancelledLabel,
         termLabel:
           members.length >= 2
-            ? `+${term} + (−${term}) = 0 (cancelled)`
-            : `${tile.sign === 1 ? '+' : '−'}${term} (cancelled)`,
+            ? `+${term} + (−${term}) = 0 (${cancelledWord})`
+            : `${tile.sign === 1 ? '+' : '−'}${term} (${cancelledWord})`,
         zeroPairId: tile.zeroPairId || null,
         tileIds: members.map((m) => m.id),
         stack: null,
@@ -701,7 +730,7 @@ export function resolveZeroPairInspection(
       return {
         mode,
         kind: 'zero-pair',
-        label: 'Zero Pair (= 0)',
+        label: zeroPairLabel,
         termLabel: stack.label,
         zeroPairId: stack.zeroPairId,
         tileIds: [stack.positiveTile.id, stack.negativeTile.id],
@@ -756,12 +785,14 @@ export function resolveZeroPairInspection(
         const termLabel =
           selectedTiles.length === 2
             ? `+${term} + (−${term}) = 0`
+            : lang === 'id'
+            ? `${matchedPairs} pasang (= 0) → ${remainderLabel}`
             : `${matchedPairs} pair${matchedPairs > 1 ? 's' : ''} (= 0) → ${remainderLabel}`;
 
         return {
           mode: 'selected',
           kind: 'zero-pair',
-          label: 'Zero Pair (= 0)',
+          label: zeroPairLabel,
           termLabel,
           zeroPairId: null,
           tileIds: selectedTiles.map((t) => t.id),

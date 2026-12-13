@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowLeft,
   BookOpen,
   CheckCircle2,
   ChevronDown,
@@ -21,9 +20,8 @@ import {
   Unlink,
   X,
 } from 'lucide-react';
-import { EquationState, Mission, Tile, TileSign, TileType, WorkspaceMode } from '../types/algebra';
+import { EquationState, Tile, TileSign, TileType, WorkspaceMode } from '../types/algebra';
 import {
-  areExpressionsEquivalent,
   countTileStatuses,
   createTile,
   createTilesFromSpec,
@@ -49,6 +47,8 @@ import {
   computeWorkspaceHasRecoverableWork,
   pushBoundedHistory,
 } from '../storage/WorkspaceStorage';
+import { useLanguage } from '../i18n/LanguageContext';
+import { getTileRatioMeta } from '../i18n/workshopI18n';
 import { ActivePaletteDrag, TilePalette } from './TilePalette';
 import { Workspace } from './Workspace';
 import { TileVisual, getTileDimensions, getTileLabel } from './Tile';
@@ -61,8 +61,6 @@ export type WorkspaceSessionDraft = Omit<
 >;
 
 interface AlgebraWorkshopProps {
-  activeMission?: Mission | null;
-  savedReason?: string;
   initialWorkspaceSession?: PersistedWorkspaceSession | null;
   workspaceResetVersion?: number;
   workspaceStorageStatus?: {
@@ -72,83 +70,79 @@ interface AlgebraWorkshopProps {
   };
   onWorkspaceSessionChange?: (draft: WorkspaceSessionDraft) => void;
   onStartNewWorkspace?: () => void;
-  onExitMission?: () => void;
-  onBackToApp?: () => void;
-  onMissionSuccess?: (mission: Mission, attempts: number, hintsUsed: number) => void;
-  onSaveReasoning?: (mission: Mission, reasonText: string) => void;
-  onZeroPairsCleared?: (count: number) => void;
-  onLikeTermsCombined?: () => void;
-  onEquationSolved?: () => void;
-  onMisconceptionGuided?: () => void;
 }
 
-const TILE_RATIO_META: Record<TileType, { family: string; ratio: string }> = {
-  x2: { family: 'X Family', ratio: '5 × 5 square (x²)' },
-  x: { family: 'X Family', ratio: '5 × 2 bar (x)' },
-  '1': { family: 'X Family', ratio: '2 × 2 unit (1)' },
-  y: { family: 'Y Family', ratio: '7 × 2 bar (y)' },
-  xy: { family: 'Y Family', ratio: '5 × 7 rectangle (xy)' },
-  y2: { family: 'Y Family', ratio: '7 × 7 square (y²)' },
-};
+const QUICK_STARTERS: Array<{
+  id: string;
+  label: string;
+  spec: Array<{ type: TileType; sign: TileSign; count: number }>;
+}> = [
+  {
+    id: 'starter-linear-zero',
+    label: '2x + 3 − x − 1',
+    spec: [
+      { type: 'x', sign: 1, count: 2 },
+      { type: '1', sign: 1, count: 3 },
+      { type: 'x', sign: -1, count: 1 },
+      { type: '1', sign: -1, count: 1 },
+    ],
+  },
+  {
+    id: 'starter-quadratic',
+    label: 'x² + 2x − x² + 1',
+    spec: [
+      { type: 'x2', sign: 1, count: 1 },
+      { type: 'x', sign: 1, count: 2 },
+      { type: 'x2', sign: -1, count: 1 },
+      { type: '1', sign: 1, count: 1 },
+    ],
+  },
+  {
+    id: 'starter-xy-families',
+    label: '2x + 3y − x + 2y',
+    spec: [
+      { type: 'x', sign: 1, count: 2 },
+      { type: 'y', sign: 1, count: 3 },
+      { type: 'x', sign: -1, count: 1 },
+      { type: 'y', sign: 1, count: 2 },
+    ],
+  },
+];
 
 export const AlgebraWorkshop: React.FC<AlgebraWorkshopProps> = ({
-  activeMission = null,
-  savedReason = '',
   initialWorkspaceSession = null,
   workspaceResetVersion = 0,
   workspaceStorageStatus,
   onWorkspaceSessionChange,
   onStartNewWorkspace,
-  onExitMission,
-  onBackToApp,
-  onMissionSuccess,
-  onSaveReasoning: _onSaveReasoning,
-  onZeroPairsCleared,
-  onLikeTermsCombined,
-  onEquationSolved,
-  onMisconceptionGuided,
 }) => {
+  const { lang, setLang, t } = useLanguage();
   const labRootRef = useRef<HTMLDivElement | null>(null);
   const boardRef = useRef<HTMLDivElement | null>(null);
 
-  const canRestoreOnMount = Boolean(
-    initialWorkspaceSession &&
-      (initialWorkspaceSession.activeMissionId ?? null) === (activeMission?.id ?? null)
-  );
+  const canRestoreOnMount = Boolean(initialWorkspaceSession);
   const restoredWithWork = Boolean(
     canRestoreOnMount &&
       initialWorkspaceSession &&
       computeWorkspaceHasRecoverableWork(initialWorkspaceSession)
   );
 
-  const getInitialExploreTiles = (mission: Mission | null): Tile[] => {
-    if (!mission || mission.mode === 'equation' || !mission.initialTiles) return [];
-    const cols = typeof window !== 'undefined' && window.innerWidth < 640 ? 3 : 5;
-    return createTilesFromSpec(mission.initialTiles, 20, 24, cols);
-  };
-
-  const getInitialEqState = (mission: Mission | null, presetIndex = 0): EquationState => {
-    if (mission?.mode === 'equation' && mission.initialEquation) {
-      return createInitialEquationState(
-        mission.initialEquation.left,
-        mission.initialEquation.right
-      );
-    }
+  const getInitialEqState = (presetIndex = 0): EquationState => {
     const preset = PRESET_EQUATIONS[presetIndex] || PRESET_EQUATIONS[0];
-    return createInitialEquationState(preset.left, preset.right);
+    return createInitialEquationState(preset.left, preset.right, lang);
   };
 
   const [mode, setMode] = useState<WorkspaceMode>(() => {
     if (canRestoreOnMount && initialWorkspaceSession) {
       return initialWorkspaceSession.mode;
     }
-    return activeMission?.mode === 'equation' ? 'equation' : 'explore';
+    return 'explore';
   });
   const [history, setHistory] = useState<Tile[][]>(() => {
     if (canRestoreOnMount && initialWorkspaceSession) {
       return initialWorkspaceSession.exploreHistory;
     }
-    return [getInitialExploreTiles(activeMission)];
+    return [[]];
   });
   const [historyIdx, setHistoryIdx] = useState<number>(() => {
     if (canRestoreOnMount && initialWorkspaceSession) {
@@ -163,11 +157,11 @@ export const AlgebraWorkshop: React.FC<AlgebraWorkshopProps> = ({
   } | null>(null);
   const [activePaletteDrag, setActivePaletteDrag] = useState<ActivePaletteDrag | null>(null);
 
-  // Lab layout UI state
+  // Workshop UI state
   const [paletteCollapsed, setPaletteCollapsed] = useState(false);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [guideExpanded, setGuideExpanded] = useState(Boolean(activeMission));
+  const [guideExpanded, setGuideExpanded] = useState(false);
   const [inspectorCollapsed, setInspectorCollapsed] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
 
@@ -177,8 +171,6 @@ export const AlgebraWorkshop: React.FC<AlgebraWorkshopProps> = ({
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [activeGroupId, setActiveGroupId] = useState<string | null>(null);
 
-  const [attempts, setAttempts] = useState(0);
-  const [revealedHints, setRevealedHints] = useState(0);
   const [feedback, setFeedback] = useState<{
     tone: 'success' | 'info' | 'warning';
     text: string;
@@ -186,14 +178,14 @@ export const AlgebraWorkshop: React.FC<AlgebraWorkshopProps> = ({
     restoredWithWork
       ? {
           tone: 'info',
-          text: 'Last work restored from local storage. Your tile layout, faded tiles, and Undo/Redo history are ready.',
+          text: t.banners.restoredFeedback,
         }
       : null
   );
   const [explanationText, setExplanationText] = useState<string | null>(null);
-  const [, setReasonDraft] = useState(savedReason);
   const [confirmNewWorkspaceOpen, setConfirmNewWorkspaceOpen] = useState(false);
   const [showRestoredBanner, setShowRestoredBanner] = useState(restoredWithWork);
+  const [storageWarningDismissed, setStorageWarningDismissed] = useState(false);
 
   const [presetIdx, setPresetIdx] = useState<number>(() => {
     if (canRestoreOnMount && initialWorkspaceSession) {
@@ -205,7 +197,7 @@ export const AlgebraWorkshop: React.FC<AlgebraWorkshopProps> = ({
     if (canRestoreOnMount && initialWorkspaceSession) {
       return initialWorkspaceSession.equationHistory;
     }
-    return [getInitialEqState(activeMission, 0)];
+    return [getInitialEqState(0)];
   });
   const [eqHistoryIdx, setEqHistoryIdx] = useState<number>(() => {
     if (canRestoreOnMount && initialWorkspaceSession) {
@@ -216,9 +208,7 @@ export const AlgebraWorkshop: React.FC<AlgebraWorkshopProps> = ({
   const equationState = eqHistory[eqHistoryIdx] || eqHistory[0];
 
   const [commitTick, setCommitTick] = useState(0);
-  const mountedMissionKeyRef = useRef<string>(
-    `${activeMission?.id ?? 'free'}::${workspaceResetVersion}`
-  );
+  const mountedResetVersionRef = useRef<number>(workspaceResetVersion);
 
   const bumpCommit = () => setCommitTick((c) => c + 1);
 
@@ -229,6 +219,19 @@ export const AlgebraWorkshop: React.FC<AlgebraWorkshopProps> = ({
     document.addEventListener('fullscreenchange', onFsChange);
     return () => document.removeEventListener('fullscreenchange', onFsChange);
   }, []);
+
+  // Keep untouched initial equation note synchronized when student switches language
+  useEffect(() => {
+    if (eqHistory.length === 1 && eqHistoryIdx === 0) {
+      const preset = PRESET_EQUATIONS[presetIdx] || PRESET_EQUATIONS[0];
+      const freshNote = createInitialEquationState(preset.left, preset.right, lang).lastActionNote;
+      setEqHistory((prev) => {
+        if (prev.length !== 1) return prev;
+        if (prev[0].lastActionNote === freshNote) return prev;
+        return [{ ...prev[0], lastActionNote: freshNote }];
+      });
+    }
+  }, [lang, eqHistory.length, eqHistoryIdx, presetIdx]);
 
   const handleToggleFullscreen = async () => {
     try {
@@ -263,7 +266,7 @@ export const AlgebraWorkshop: React.FC<AlgebraWorkshopProps> = ({
   const handleUndoEquation = () => {
     if (eqHistoryIdx > 0) {
       setEqHistoryIdx(eqHistoryIdx - 1);
-      setFeedback({ tone: 'info', text: 'Previous equation step restored (Undo).' });
+      setFeedback({ tone: 'info', text: t.feedback.undoEquation });
       bumpCommit();
     }
   };
@@ -271,60 +274,36 @@ export const AlgebraWorkshop: React.FC<AlgebraWorkshopProps> = ({
   const handleRedoEquation = () => {
     if (eqHistoryIdx < eqHistory.length - 1) {
       setEqHistoryIdx(eqHistoryIdx + 1);
-      setFeedback({ tone: 'info', text: 'Equation step reapplied (Redo).' });
+      setFeedback({ tone: 'info', text: t.feedback.redoEquation });
       bumpCommit();
     }
   };
 
   useEffect(() => {
-    const nextKey = `${activeMission?.id ?? 'free'}::${workspaceResetVersion}`;
-    if (mountedMissionKeyRef.current === nextKey) {
+    if (mountedResetVersionRef.current === workspaceResetVersion) {
       return;
     }
-    mountedMissionKeyRef.current = nextKey;
+    mountedResetVersionRef.current = workspaceResetVersion;
 
-    setFeedback(null);
+    setFeedback({ tone: 'info', text: t.banners.newWorkspaceReady });
     setExplanationText(null);
-    setAttempts(0);
-    setRevealedHints(0);
-    setReasonDraft(savedReason);
     setShowRestoredBanner(false);
     setConfirmNewWorkspaceOpen(false);
     setSelectedIds([]);
     setActiveGroupId(null);
-    setGuideExpanded(Boolean(activeMission));
-
-    if (activeMission) {
-      if (activeMission.mode === 'equation' && activeMission.initialEquation) {
-        setMode('equation');
-        resetEquationHistory(
-          createInitialEquationState(
-            activeMission.initialEquation.left,
-            activeMission.initialEquation.right
-          ),
-          true
-        );
-      } else {
-        setMode('explore');
-        setHistory([getInitialExploreTiles(activeMission)]);
-        setHistoryIdx(0);
-        bumpCommit();
-      }
-    } else {
-      setMode('explore');
-      setPresetIdx(0);
-      setHistory([[]]);
-      setHistoryIdx(0);
-      resetEquationHistory(getInitialEqState(null, 0), false);
-    }
+    setMode('explore');
+    setPresetIdx(0);
+    setHistory([[]]);
+    setHistoryIdx(0);
+    resetEquationHistory(getInitialEqState(0), false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeMission, workspaceResetVersion]);
+  }, [workspaceResetVersion]);
 
   useEffect(() => {
     if (commitTick === 0 || !onWorkspaceSessionChange) return;
     onWorkspaceSessionChange({
       mode,
-      activeMissionId: activeMission?.id ?? null,
+      activeMissionId: null,
       presetIdx,
       exploreHistory: history,
       exploreHistoryIdx: historyIdx,
@@ -345,7 +324,7 @@ export const AlgebraWorkshop: React.FC<AlgebraWorkshopProps> = ({
   const simplifiedExpr = useMemo(() => formatExpression(currentTiles, true), [currentTiles]);
 
   const selectedTiles = useMemo(
-    () => currentTiles.filter((t) => selectedIds.includes(t.id)),
+    () => currentTiles.filter((tTile) => selectedIds.includes(tTile.id)),
     [currentTiles, selectedIds]
   );
   const primarySelectedTile = selectedTiles[0] || null;
@@ -433,7 +412,8 @@ export const AlgebraWorkshop: React.FC<AlgebraWorkshopProps> = ({
           newTile.id,
           hit.targetTile.id,
           logicalBoardW,
-          logicalBoardH
+          logicalBoardH,
+          lang
         );
         if (stacked.valid) {
           updateTiles(stacked.tiles, true);
@@ -453,10 +433,9 @@ export const AlgebraWorkshop: React.FC<AlgebraWorkshopProps> = ({
         );
         if (snapped.count > 0) {
           updateTiles(snapped.tiles, true);
-          onLikeTermsCombined?.();
           setFeedback({
             tone: 'success',
-            text: `${snapped.count} like tiles snapped together to form group ${snapped.label}.`,
+            text: t.feedback.snappedTiles(snapped.count, snapped.label),
           });
           return;
         }
@@ -470,12 +449,12 @@ export const AlgebraWorkshop: React.FC<AlgebraWorkshopProps> = ({
             : Math.max(8, hit.targetTile.position.x - width - 18);
         const placedTile: Tile = { ...newTile, position: { x: safeX, y } };
         updateTiles([...currentTiles, placedTile], true);
-        onMisconceptionGuided?.();
         setFeedback({
           tone: 'warning',
-          text: `Unlike terms cannot be grouped! ${getTermLabel(drag.type)} and ${getTermLabel(
-            hit.targetTile.type
-          )} were placed separately.`,
+          text: t.feedback.unlikeMismatch(
+            getTermLabel(drag.type, lang),
+            getTermLabel(hit.targetTile.type, lang)
+          ),
         });
         return;
       }
@@ -484,7 +463,7 @@ export const AlgebraWorkshop: React.FC<AlgebraWorkshopProps> = ({
     updateTiles([...currentTiles, newTile], true);
     setFeedback({
       tone: 'info',
-      text: `Placed ${getTileLabel(drag.type, drag.sign)} tile in workspace.`,
+      text: t.feedback.placedTile(getTileLabel(drag.type, drag.sign)),
     });
   };
 
@@ -495,7 +474,7 @@ export const AlgebraWorkshop: React.FC<AlgebraWorkshopProps> = ({
     updateTiles([...currentTiles, next], true);
     setFeedback({
       tone: 'info',
-      text: `Added ${getTileLabel(type, sign)} tile.`,
+      text: t.feedback.addedTile(getTileLabel(type, sign)),
     });
   };
 
@@ -504,7 +483,7 @@ export const AlgebraWorkshop: React.FC<AlgebraWorkshopProps> = ({
       setHistoryIdx(historyIdx - 1);
       setSelectedIds([]);
       setActiveGroupId(null);
-      setFeedback({ tone: 'info', text: 'Previous step restored (Undo).' });
+      setFeedback({ tone: 'info', text: t.feedback.undoExplore });
       bumpCommit();
     }
   };
@@ -514,7 +493,7 @@ export const AlgebraWorkshop: React.FC<AlgebraWorkshopProps> = ({
       setHistoryIdx(historyIdx + 1);
       setSelectedIds([]);
       setActiveGroupId(null);
-      setFeedback({ tone: 'info', text: 'Step reapplied (Redo).' });
+      setFeedback({ tone: 'info', text: t.feedback.redoExplore });
       bumpCommit();
     }
   };
@@ -529,21 +508,24 @@ export const AlgebraWorkshop: React.FC<AlgebraWorkshopProps> = ({
     setActiveGroupId(null);
     setFeedback({
       tone: 'info',
-      text: `Duplicated ${getTileLabel(primarySelectedTile.type, primarySelectedTile.sign)} tile.`,
+      text: t.feedback.duplicatedTile(
+        getTileLabel(primarySelectedTile.type, primarySelectedTile.sign)
+      ),
     });
   };
 
   const handleDeleteSelectedFromInspector = () => {
     if (selectedIds.length === 0) return;
+    const removedCount = selectedIds.length;
     updateTiles(
-      currentTiles.filter((t) => !selectedIds.includes(t.id)),
+      currentTiles.filter((tTile) => !selectedIds.includes(tTile.id)),
       true
     );
     setSelectedIds([]);
     setActiveGroupId(null);
     setFeedback({
       tone: 'info',
-      text: `Removed ${selectedIds.length} selected tile(s).`,
+      text: t.feedback.removedTiles(removedCount),
     });
   };
 
@@ -555,54 +537,24 @@ export const AlgebraWorkshop: React.FC<AlgebraWorkshopProps> = ({
     updateTiles(res.tiles, true);
     setFeedback({
       tone: 'info',
-      text: `Ungrouped into ${res.count} individual tiles.`,
+      text: t.feedback.ungroupedTiles(res.count),
     });
   };
 
-  const handleCheckMission = () => {
-    if (!activeMission) {
-      const summaryText = explainWorkspace(currentTiles);
-      setExplanationText(summaryText);
-      setFeedback({
-        tone: 'success',
-        text: `Active expression on board: ${formatExpression(currentTiles, true)}.`,
-      });
-      return;
-    }
-
-    const nextAttempts = attempts + 1;
-    setAttempts(nextAttempts);
-
-    const check = areExpressionsEquivalent(
-      currentTiles,
-      activeMission.validationRule.target,
-      activeMission.validationRule.requireNoZeroPairs
-    );
-
-    if (check.valid) {
-      setFeedback({
-        tone: 'success',
-        text: `${check.reason} (+${activeMission.rewardXp} XP)`,
-      });
-      onMissionSuccess?.(activeMission, nextAttempts, revealedHints);
-    } else {
-      setFeedback({
-        tone: 'warning',
-        text: `${check.reason} Do not worry—you can try again or use a hint without losing progress.`,
-      });
-    }
+  const handleCheckExpression = () => {
+    const summaryText = explainWorkspace(currentTiles, lang);
+    setExplanationText(summaryText);
+    setFeedback({
+      tone: 'success',
+      text: t.feedback.checkActiveExpression(formatExpression(currentTiles, true)),
+    });
   };
 
   const handleShowHint = () => {
-    if (!activeMission) {
-      setFeedback({
-        tone: 'info',
-        text: 'Exploration Hint: Drag like tiles together to snap them into a group, or stack + and − of the same type to form a Zero Pair.',
-      });
-      return;
-    }
-    const nextHint = Math.min(activeMission.hints.length, revealedHints + 1);
-    setRevealedHints(nextHint);
+    setFeedback({
+      tone: 'info',
+      text: t.rightPanel.hintText,
+    });
     setGuideExpanded(true);
   };
 
@@ -610,18 +562,98 @@ export const AlgebraWorkshop: React.FC<AlgebraWorkshopProps> = ({
     if (mode === 'equation') {
       setExplanationText(equationState.lastActionNote);
     } else {
-      setExplanationText(explainWorkspace(currentTiles));
+      setExplanationText(explainWorkspace(currentTiles, lang));
     }
     setGuideExpanded(true);
   };
 
+  const handleLoadStarter = (starter: (typeof QUICK_STARTERS)[number]) => {
+    const cols = typeof window !== 'undefined' && window.innerWidth < 640 ? 3 : 5;
+    const starterTiles = createTilesFromSpec(starter.spec, 24, 34, cols);
+    setSelectedIds([]);
+    setActiveGroupId(null);
+    setExplanationText(null);
+    updateTiles(starterTiles, true);
+    setFeedback({
+      tone: 'info',
+      text: t.rightPanel.starterLoaded(starter.label),
+    });
+  };
+
+  // Global keyboard shortcuts (Undo / Redo / Delete selected / Escape)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+
+      if (e.key === 'Escape') {
+        if (confirmNewWorkspaceOpen) {
+          setConfirmNewWorkspaceOpen(false);
+        } else if (mobileMenuOpen) {
+          setMobileMenuOpen(false);
+        } else if (mobileDrawerOpen) {
+          setMobileDrawerOpen(false);
+        } else if (selectedIds.length > 0 || activeGroupId) {
+          setSelectedIds([]);
+          setActiveGroupId(null);
+        }
+        return;
+      }
+
+      const mod = e.metaKey || e.ctrlKey;
+      if (mod && e.key.toLowerCase() === 'z') {
+        if (mode === 'area') return;
+        e.preventDefault();
+        if (e.shiftKey) {
+          if (mode === 'equation') handleRedoEquation();
+          else handleRedo();
+        } else {
+          if (mode === 'equation') handleUndoEquation();
+          else handleUndo();
+        }
+        return;
+      }
+
+      if (mod && e.key.toLowerCase() === 'y') {
+        if (mode === 'area') return;
+        e.preventDefault();
+        if (mode === 'equation') handleRedoEquation();
+        else handleRedo();
+        return;
+      }
+
+      if (
+        (e.key === 'Delete' || e.key === 'Backspace') &&
+        mode === 'explore' &&
+        selectedIds.length > 0
+      ) {
+        e.preventDefault();
+        handleDeleteSelectedFromInspector();
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
+
   const dragGhostSize = activePaletteDrag ? getTileDimensions(activePaletteDrag.type) : null;
   const formattedSaveTime = workspaceStorageStatus?.savedAt
-    ? new Date(workspaceStorageStatus.savedAt).toLocaleTimeString('en-US', {
-        hour: '2-digit',
-        minute: '2-digit',
-        second: '2-digit',
-      })
+    ? new Date(workspaceStorageStatus.savedAt).toLocaleTimeString(
+        lang === 'id' ? 'id-ID' : 'en-US',
+        {
+          hour: '2-digit',
+          minute: '2-digit',
+          second: '2-digit',
+        }
+      )
     : null;
   const activeStepCount =
     mode === 'equation'
@@ -634,13 +666,10 @@ export const AlgebraWorkshop: React.FC<AlgebraWorkshopProps> = ({
       ? eqHistoryIdx < eqHistory.length - 1
       : historyIdx < history.length - 1;
 
-  const handleBackNavigation = () => {
-    if (activeMission && onExitMission) {
-      onExitMission();
-    } else if (onBackToApp) {
-      onBackToApp();
-    }
-  };
+  const corruptedBannerText =
+    !storageWarningDismissed && workspaceStorageStatus?.corruptedWarning
+      ? t.banners.corruptedWarning
+      : null;
 
   return (
     <div
@@ -669,115 +698,125 @@ export const AlgebraWorkshop: React.FC<AlgebraWorkshopProps> = ({
         </div>
       )}
 
-      {/* Compact Dedicated Top Lab Header */}
+      {/* Dedicated Top Workshop Header */}
       <header className="sticky top-0 z-30 shrink-0 border-b border-[#4B3791]/25 bg-[#39286F] text-white shadow-xs">
         <div className="flex items-center justify-between gap-2 px-3 py-2 sm:px-4">
-          {/* Left: Back Button + Lab Title */}
-          <div className="flex min-w-0 items-center gap-2 sm:gap-3">
-            {(onBackToApp || (activeMission && onExitMission)) && (
-              <button
-                type="button"
-                onClick={handleBackNavigation}
-                data-testid="lab-back-button"
-                aria-label={activeMission ? 'Back to Missions' : 'Back to Algebra Quest'}
-                className="inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-xl bg-white/12 px-2.5 py-1.5 text-xs font-bold text-white transition-colors hover:bg-white/22"
+          {/* Left: Lab Title & Auto-Save Status */}
+          <div className="min-w-0 shrink-0">
+            <h1 className="whitespace-nowrap font-display text-sm font-extrabold tracking-tight text-white sm:text-base">
+              {t.header.title}
+            </h1>
+            <div className="hidden items-center gap-2 text-[11px] text-white/80 lg:flex">
+              <span
+                data-testid="workspace-save-indicator"
+                className="inline-flex items-center gap-1 whitespace-nowrap"
               >
-                <ArrowLeft className="h-3.5 w-3.5" />
-                {activeMission ? (
-                  <span>Missions</span>
-                ) : (
-                  <>
-                    <span className="sm:hidden">Quest</span>
-                    <span className="hidden sm:inline">Algebra Quest</span>
-                  </>
-                )}
-              </button>
-            )}
-
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <h1 className="truncate font-display text-[13px] font-extrabold tracking-tight text-white sm:text-base">
-                  {activeMission ? `Mission ${activeMission.order}: ${activeMission.title}` : 'ALGEBRA TILES LAB'}
-                </h1>
-                <span className="hidden rounded-md bg-white/12 px-1.5 py-0.5 text-[10px] font-semibold text-white/90 md:inline-block">
-                  {activeMission ? activeMission.topic : 'Interactive Workspace'}
-                </span>
-              </div>
-              <div className="hidden items-center gap-2 text-[11px] text-white/75 sm:flex">
-                <span
-                  data-testid="workspace-save-indicator"
-                  className="inline-flex items-center gap-1"
-                >
-                  <Clock className="h-3 w-3 text-[#4ADE80]" />
-                  {workspaceStorageStatus && !workspaceStorageStatus.ok
-                    ? 'Local storage unavailable'
-                    : formattedSaveTime
-                    ? `Last auto-saved: ${formattedSaveTime}`
-                    : 'Auto-save ready (LocalStorage)'}
-                </span>
-                <span aria-hidden="true">·</span>
-                <span className="tabular-nums">History: {activeStepCount}</span>
-              </div>
+                <Clock className="h-3 w-3 text-[#4ADE80]" />
+                {workspaceStorageStatus && !workspaceStorageStatus.ok
+                  ? t.header.storageUnavailable
+                  : formattedSaveTime
+                  ? t.header.lastAutoSaved(formattedSaveTime)
+                  : t.header.autoSaveReady}
+              </span>
+              <span aria-hidden="true">·</span>
+              <span className="tabular-nums whitespace-nowrap">
+                {t.header.historyLabel} {activeStepCount}
+              </span>
             </div>
           </div>
 
-          {/* Center (Desktop): Mode Switcher */}
-          {!activeMission && (
-            <div className="hidden items-center rounded-xl bg-white/10 p-0.5 md:inline-flex">
-              {(
-                [
-                  { id: 'explore', label: 'Expression' },
-                  { id: 'equation', label: 'Equation Balance' },
-                  { id: 'area', label: 'Area Model' },
-                ] as const
-              ).map((tab) => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => {
-                    setMode(tab.id);
-                    setFeedback(null);
-                    setExplanationText(null);
-                    bumpCommit();
-                  }}
-                  className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors whitespace-nowrap ${
-                    mode === tab.id
-                      ? 'bg-white text-[#39286F] shadow-xs'
-                      : 'text-white/85 hover:text-white'
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              ))}
-            </div>
-          )}
+          {/* Center (Tablet & Desktop): Mode Switcher */}
+          <div className="hidden shrink-0 items-center rounded-xl bg-white/10 p-0.5 md:inline-flex">
+            {(
+              [
+                { id: 'explore', label: t.header.modeExplore },
+                { id: 'equation', label: t.header.modeEquation },
+                { id: 'area', label: t.header.modeArea },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => {
+                  setMode(tab.id);
+                  setFeedback(null);
+                  setExplanationText(null);
+                  bumpCommit();
+                }}
+                className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors whitespace-nowrap ${
+                  mode === tab.id
+                    ? 'bg-white text-[#39286F] shadow-xs'
+                    : 'text-white/85 hover:text-white'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
 
-          {/* Right: Undo/Redo + New Workspace + Fullscreen + Mobile Menu */}
+          {/* Right: Language Switcher (EN | ID) + Undo/Redo + New Workspace + Fullscreen + Mobile Menu */}
           <div className="flex shrink-0 items-center gap-1.5">
+            {/* Bilingual Language Switcher (Desktop/Tablet) */}
+            <div
+              role="group"
+              data-testid="language-switcher"
+              aria-label={t.header.languageGroupAria}
+              className="inline-flex h-8 shrink-0 items-center rounded-xl bg-white/12 p-0.5"
+            >
+              <button
+                type="button"
+                data-testid="lang-btn-en"
+                onClick={() => setLang('en')}
+                aria-pressed={lang === 'en'}
+                aria-label={t.header.switchToEn}
+                className={`rounded-lg px-2 py-1 text-[11px] font-bold transition-colors whitespace-nowrap ${
+                  lang === 'en'
+                    ? 'bg-white text-[#39286F] shadow-xs'
+                    : 'text-white/85 hover:text-white'
+                }`}
+              >
+                EN
+              </button>
+              <button
+                type="button"
+                data-testid="lang-btn-id"
+                onClick={() => setLang('id')}
+                aria-pressed={lang === 'id'}
+                aria-label={t.header.switchToId}
+                className={`rounded-lg px-2 py-1 text-[11px] font-bold transition-colors whitespace-nowrap ${
+                  lang === 'id'
+                    ? 'bg-white text-[#39286F] shadow-xs'
+                    : 'text-white/85 hover:text-white'
+                }`}
+              >
+                ID
+              </button>
+            </div>
+
             {mode !== 'area' && (
               <>
                 <button
                   type="button"
                   onClick={mode === 'equation' ? handleUndoEquation : handleUndo}
                   disabled={!activeCanUndo}
-                  aria-label="Header Undo"
-                  title="Undo"
-                  className="inline-flex h-8 items-center gap-1 rounded-xl bg-white/12 px-2.5 text-xs font-semibold text-white hover:bg-white/22 disabled:opacity-40"
+                  aria-label={`Header ${t.header.undo}`}
+                  title={t.header.undo}
+                  className="inline-flex h-8 items-center gap-1 rounded-xl bg-white/12 px-2.5 text-xs font-semibold text-white hover:bg-white/22 disabled:opacity-40 whitespace-nowrap"
                 >
                   <Undo2 className="h-3.5 w-3.5" />
-                  <span className="hidden xl:inline">Undo</span>
+                  <span className="hidden xl:inline">{t.header.undo}</span>
                 </button>
 
                 <button
                   type="button"
                   onClick={mode === 'equation' ? handleRedoEquation : handleRedo}
                   disabled={!activeCanRedo}
-                  aria-label="Header Redo"
-                  title="Redo"
-                  className="inline-flex h-8 items-center gap-1 rounded-xl bg-white/12 px-2.5 text-xs font-semibold text-white hover:bg-white/22 disabled:opacity-40"
+                  aria-label={`Header ${t.header.redo}`}
+                  title={t.header.redo}
+                  className="inline-flex h-8 items-center gap-1 rounded-xl bg-white/12 px-2.5 text-xs font-semibold text-white hover:bg-white/22 disabled:opacity-40 whitespace-nowrap"
                 >
                   <Redo2 className="h-3.5 w-3.5" />
-                  <span className="hidden xl:inline">Redo</span>
+                  <span className="hidden xl:inline">{t.header.redo}</span>
                 </button>
               </>
             )}
@@ -785,19 +824,21 @@ export const AlgebraWorkshop: React.FC<AlgebraWorkshopProps> = ({
             {onStartNewWorkspace && (
               <button
                 type="button"
+                data-testid="new-workspace-btn"
                 onClick={() => setConfirmNewWorkspaceOpen(true)}
-                className="hidden sm:inline-flex h-8 items-center gap-1.5 rounded-xl bg-white px-2.5 text-xs font-bold text-[#39286F] hover:bg-[#EFEAFD] whitespace-nowrap"
+                className="hidden md:inline-flex h-8 items-center gap-1.5 rounded-xl bg-white px-2.5 text-xs font-bold text-[#39286F] hover:bg-[#EFEAFD] whitespace-nowrap"
               >
                 <FilePlus2 className="h-3.5 w-3.5 text-[#5943A8]" />
-                <span>Start New Workspace</span>
+                <span className="xl:hidden">{t.header.newWorkspaceShort}</span>
+                <span className="hidden xl:inline">{t.header.newWorkspace}</span>
               </button>
             )}
 
             <button
               type="button"
               onClick={handleToggleFullscreen}
-              aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
-              title={isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}
+              aria-label={isFullscreen ? t.header.fullscreenExit : t.header.fullscreenEnter}
+              title={isFullscreen ? t.header.fullscreenExit : t.header.fullscreenEnter}
               className="hidden md:inline-flex h-8 w-8 items-center justify-center rounded-xl bg-white/12 text-white hover:bg-white/22"
             >
               {isFullscreen ? (
@@ -809,8 +850,10 @@ export const AlgebraWorkshop: React.FC<AlgebraWorkshopProps> = ({
 
             <button
               type="button"
+              data-testid="mobile-options-btn"
               onClick={() => setMobileMenuOpen((v) => !v)}
-              aria-label="Lab options menu"
+              aria-label={t.header.labOptionsAria}
+              aria-expanded={mobileMenuOpen}
               className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-white/12 text-white hover:bg-white/22 md:hidden"
             >
               <MoreVertical className="h-4 w-4" />
@@ -818,40 +861,41 @@ export const AlgebraWorkshop: React.FC<AlgebraWorkshopProps> = ({
           </div>
         </div>
 
-        {/* Mobile Secondary Dropdown Menu (Mode Switcher, Autosave status, New Workspace) */}
+        {/* Mobile Secondary Dropdown Menu */}
         {mobileMenuOpen && (
           <div className="border-t border-white/15 bg-[#2E1F5C] px-3 py-2.5 md:hidden">
-            {!activeMission && (
-              <div className="mb-2 grid grid-cols-3 gap-1 rounded-xl bg-white/10 p-1">
-                {(
-                  [
-                    { id: 'explore', label: 'Expression' },
-                    { id: 'equation', label: 'Equation' },
-                    { id: 'area', label: 'Area Model' },
-                  ] as const
-                ).map((tab) => (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    onClick={() => {
-                      setMode(tab.id);
-                      setMobileMenuOpen(false);
-                      setFeedback(null);
-                      setExplanationText(null);
-                      bumpCommit();
-                    }}
-                    className={`rounded-lg py-1.5 text-xs font-semibold ${
-                      mode === tab.id ? 'bg-white text-[#39286F]' : 'text-white/85'
-                    }`}
-                  >
-                    {tab.label}
-                  </button>
-                ))}
-              </div>
-            )}
+            <div className="mb-2 grid grid-cols-3 gap-1 rounded-xl bg-white/10 p-1">
+              {(
+                [
+                  { id: 'explore', label: t.header.modeExplore },
+                  { id: 'equation', label: t.header.modeEquationShort },
+                  { id: 'area', label: t.header.modeArea },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => {
+                    setMode(tab.id);
+                    setMobileMenuOpen(false);
+                    setFeedback(null);
+                    setExplanationText(null);
+                    bumpCommit();
+                  }}
+                  className={`rounded-lg py-1.5 text-xs font-semibold ${
+                    mode === tab.id ? 'bg-white text-[#39286F]' : 'text-white/85'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
             <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-white/85">
               <span>
-                {formattedSaveTime ? `Saved at ${formattedSaveTime}` : 'Auto-save ready'} · Steps {activeStepCount}
+                {formattedSaveTime
+                  ? t.header.savedAtShort(formattedSaveTime)
+                  : t.header.autoSaveShort}{' '}
+                · {t.header.stepsShort} {activeStepCount}
               </span>
               {onStartNewWorkspace && (
                 <button
@@ -863,7 +907,7 @@ export const AlgebraWorkshop: React.FC<AlgebraWorkshopProps> = ({
                   className="inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-1 text-xs font-bold text-[#39286F]"
                 >
                   <FilePlus2 className="h-3.5 w-3.5" />
-                  Start New Workspace
+                  {t.header.newWorkspace}
                 </button>
               )}
             </div>
@@ -871,9 +915,27 @@ export const AlgebraWorkshop: React.FC<AlgebraWorkshopProps> = ({
         )}
       </header>
 
-      {/* Banners (Restored / Confirm New Workspace) */}
-      {(showRestoredBanner || (confirmNewWorkspaceOpen && onStartNewWorkspace)) && (
+      {/* Banners (Corrupted Notice / Restored / Confirm New Workspace) */}
+      {(corruptedBannerText ||
+        showRestoredBanner ||
+        (confirmNewWorkspaceOpen && onStartNewWorkspace)) && (
         <div className="shrink-0 space-y-2 px-3 pt-2.5 sm:px-4">
+          {corruptedBannerText && (
+            <div
+              role="alert"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#EF8748] bg-[#FFF8F3] px-3.5 py-2 text-xs text-[#8F3E10]"
+            >
+              <span>{corruptedBannerText}</span>
+              <button
+                type="button"
+                onClick={() => setStorageWarningDismissed(true)}
+                className="font-bold underline"
+              >
+                {t.banners.close}
+              </button>
+            </div>
+          )}
+
           {showRestoredBanner && (
             <div
               data-testid="workspace-restored-banner"
@@ -881,15 +943,15 @@ export const AlgebraWorkshop: React.FC<AlgebraWorkshopProps> = ({
               className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#0CA789]/40 bg-[#EAF7F5] px-3.5 py-2 text-xs text-[#075E4E]"
             >
               <span>
-                <strong>Last work restored</strong>
-                {formattedSaveTime ? ` (saved at ${formattedSaveTime})` : ''}. Tile layout, faded status, and Undo/Redo history are ready.
+                <strong>{t.banners.restoredTitle}</strong>
+                {t.banners.restoredDetail(formattedSaveTime)}
               </span>
               <button
                 type="button"
                 onClick={() => setShowRestoredBanner(false)}
                 className="font-bold underline"
               >
-                Close
+                {t.banners.close}
               </button>
             </div>
           )}
@@ -897,11 +959,11 @@ export const AlgebraWorkshop: React.FC<AlgebraWorkshopProps> = ({
           {confirmNewWorkspaceOpen && onStartNewWorkspace && (
             <div
               role="alertdialog"
-              aria-label="Confirm starting a new workspace"
+              aria-label={t.banners.confirmNewTitle}
               className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#EF8748] bg-[#FFF8F3] px-4 py-2.5 text-xs text-[#39286F]"
             >
               <span>
-                Start a new workspace? Current tile layout, equation board, and Undo/Redo history will clear. <strong>XP, stars, badges, and completed missions stay safe.</strong>
+                <strong>{t.banners.confirmNewQuestion}</strong> {t.banners.confirmNewNote}
               </span>
               <div className="flex items-center gap-2">
                 <button
@@ -909,7 +971,7 @@ export const AlgebraWorkshop: React.FC<AlgebraWorkshopProps> = ({
                   onClick={() => setConfirmNewWorkspaceOpen(false)}
                   className="rounded-lg border border-[#E5E0F3] bg-white px-3 py-1.5 font-semibold text-slate-700 hover:bg-slate-50"
                 >
-                  Cancel
+                  {t.banners.cancel}
                 </button>
                 <button
                   type="button"
@@ -920,7 +982,7 @@ export const AlgebraWorkshop: React.FC<AlgebraWorkshopProps> = ({
                   }}
                   className="rounded-lg bg-[#C94438] px-3 py-1.5 font-bold text-white hover:bg-[#9B2F25]"
                 >
-                  Yes, Start New Workspace
+                  {t.banners.confirmNewButton}
                 </button>
               </div>
             </div>
@@ -928,12 +990,12 @@ export const AlgebraWorkshop: React.FC<AlgebraWorkshopProps> = ({
         </div>
       )}
 
-      {/* Main Lab Workspace Body */}
+      {/* Main Workshop Body */}
       {mode === 'explore' && (
         <div
           className={`flex-1 p-2.5 sm:p-3 lg:min-h-0 lg:overflow-hidden ${
             paletteCollapsed
-              ? 'flex flex-col gap-2.5 lg:grid lg:grid-cols-[54px_minmax(0,1fr)_300px] xl:lg:grid-cols-[54px_minmax(0,1fr)_320px] lg:gap-3'
+              ? 'flex flex-col gap-2.5 lg:grid lg:grid-cols-[54px_minmax(0,1fr)_300px] xl:grid-cols-[54px_minmax(0,1fr)_320px] lg:gap-3'
               : 'flex flex-col gap-2.5 lg:grid lg:grid-cols-[248px_minmax(0,1fr)_300px] xl:grid-cols-[260px_minmax(0,1fr)_320px] lg:gap-3'
           } pb-20 lg:pb-3`}
         >
@@ -952,11 +1014,12 @@ export const AlgebraWorkshop: React.FC<AlgebraWorkshopProps> = ({
             />
           </div>
 
-          {/* COLUMN 2 (Desktop Center / Mobile order-1 & order-3): Manipulation Canvas + Feedback + Toolbar */}
+          {/* COLUMN 2 (Desktop Center): Manipulation Canvas + Feedback + Toolbar */}
           <div className="contents lg:flex lg:h-full lg:min-h-0 lg:flex-col lg:gap-2">
-            {/* Feedback bar (Desktop top of center; Mobile order-3 just under Symbolic strip) */}
+            {/* Feedback bar */}
             <div
               role="status"
+              data-testid="workspace-feedback"
               className={`order-3 lg:order-0 flex min-h-[38px] shrink-0 items-center gap-2 rounded-xl border px-3 py-1.5 text-xs ${
                 feedback?.tone === 'success'
                   ? 'border-[#0CA789] bg-[#EAF7F5] text-[#075E4E]'
@@ -969,9 +1032,7 @@ export const AlgebraWorkshop: React.FC<AlgebraWorkshopProps> = ({
             >
               <Sparkles className="h-3.5 w-3.5 shrink-0 text-[#5943A8]" />
               <span className="line-clamp-2">
-                {feedback
-                  ? feedback.text
-                  : 'Drag tiles onto the canvas, bring like tiles close to Snap, or stack + and − for a Zero Pair.'}
+                {feedback ? feedback.text : t.workspace.defaultFeedback}
               </span>
             </div>
 
@@ -988,9 +1049,6 @@ export const AlgebraWorkshop: React.FC<AlgebraWorkshopProps> = ({
               canRedo={historyIdx < history.length - 1}
               onUndo={handleUndo}
               onRedo={handleRedo}
-              onZeroPairsCleared={onZeroPairsCleared}
-              onLikeTermsCombined={onLikeTermsCombined}
-              onMisconceptionGuided={onMisconceptionGuided}
               onFeedback={setFeedback}
               zoom={zoom}
               panOffset={panOffset}
@@ -1003,17 +1061,17 @@ export const AlgebraWorkshop: React.FC<AlgebraWorkshopProps> = ({
             />
           </div>
 
-          {/* COLUMN 3 (Desktop Right / Mobile order-2,4,5): Symbolic Readout, Tile Inspector, Guide */}
+          {/* COLUMN 3 (Desktop Right): Symbolic Readout, Tile Inspector, Guide */}
           <div className="contents lg:flex lg:h-full lg:min-h-0 lg:flex-col lg:gap-2.5 lg:overflow-y-auto lg:pr-0.5">
-            {/* 1. Symbolic Expression & Status Panel (Mobile order-2 directly under Canvas) */}
+            {/* 1. Symbolic Expression & Status Panel */}
             <section
-              aria-label="Symbolic Expression Panel"
+              aria-label={t.rightPanel.symbolicLabel}
               className="order-2 lg:order-1 shrink-0 rounded-2xl border border-[#E5E0F3] bg-white p-3.5 shadow-xs"
             >
               <div className="flex items-start justify-between gap-2">
                 <div>
                   <p className="text-[11px] font-bold uppercase tracking-wider text-[#5943A8]">
-                    Symbolic Expression
+                    {t.rightPanel.symbolicLabel}
                   </p>
                   <div className="mt-0.5 flex flex-wrap items-baseline gap-2">
                     <span
@@ -1024,7 +1082,7 @@ export const AlgebraWorkshop: React.FC<AlgebraWorkshopProps> = ({
                     </span>
                     {rawExpr !== simplifiedExpr && (
                       <span className="font-math text-xs text-slate-500 tabular-nums">
-                        (raw: {rawExpr})
+                        ({t.rightPanel.rawPrefix} {rawExpr})
                       </span>
                     )}
                   </div>
@@ -1032,29 +1090,34 @@ export const AlgebraWorkshop: React.FC<AlgebraWorkshopProps> = ({
 
                 <button
                   type="button"
-                  onClick={handleCheckMission}
-                  className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-[#0CA789] px-3 py-2 text-xs font-bold text-white transition-colors hover:bg-[#077D66]"
+                  data-testid="check-expression-btn"
+                  onClick={handleCheckExpression}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-[#0CA789] px-3 py-2 text-xs font-bold text-white transition-colors hover:bg-[#077D66] whitespace-nowrap"
                 >
                   <CheckCircle2 className="h-3.5 w-3.5" />
-                  {activeMission ? 'Check Answer' : 'Check'}
+                  {t.rightPanel.check}
                 </button>
               </div>
 
               {/* Counts row */}
               <div className="mt-2.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 border-t border-[#F0ECF9] pt-2 text-[11px] text-slate-600">
                 <span data-testid="active-tile-count" className="font-bold text-[#39286F]">
-                  Active Tiles: {activeCount}
+                  {t.rightPanel.activeTiles} {activeCount}
                 </span>
                 <span aria-hidden="true">·</span>
                 <span data-testid="cancelled-tile-count" className="font-medium text-slate-500">
-                  Faded Tiles: {cancelledCount}
+                  {t.rightPanel.fadedTiles} {cancelledCount}
                 </span>
                 <span aria-hidden="true">·</span>
-                <span>Zero pairs: {zeroPairs.length}</span>
+                <span>
+                  {t.rightPanel.zeroPairs} {zeroPairs.length}
+                </span>
                 {groups.length > 0 && (
                   <>
                     <span aria-hidden="true">·</span>
-                    <span className="font-semibold text-[#5943A8]">{groups.length} groups</span>
+                    <span className="font-semibold text-[#5943A8]">
+                      {groups.length} {t.rightPanel.groupsWord}
+                    </span>
                   </>
                 )}
               </div>
@@ -1070,7 +1133,10 @@ export const AlgebraWorkshop: React.FC<AlgebraWorkshopProps> = ({
                   x
                 </span>
                 <span className="inline-flex items-center gap-1">
-                  <span className="h-2.5 w-2.5 rounded-xs bg-[#F6C431] border border-[#C99708]" aria-hidden="true" />
+                  <span
+                    className="h-2.5 w-2.5 rounded-xs bg-[#F6C431] border border-[#C99708]"
+                    aria-hidden="true"
+                  />
                   1
                 </span>
                 <span className="inline-flex items-center gap-1">
@@ -1094,34 +1160,38 @@ export const AlgebraWorkshop: React.FC<AlgebraWorkshopProps> = ({
                     }}
                     aria-hidden="true"
                   />
-                  Negative
+                  {t.rightPanel.negativeKey}
                 </span>
                 <span className="inline-flex items-center gap-1">
                   <span
                     className="h-2.5 w-3.5 rounded-xs border border-dashed border-slate-400 bg-slate-200/45"
                     aria-hidden="true"
                   />
-                  Faded (=0)
+                  {t.rightPanel.fadedKey}
                 </span>
               </div>
             </section>
 
-            {/* 2. Tile Inspector Panel (Always visible on desktop; collapsible on mobile when a tile/group is selected) */}
-            {(primarySelectedTile || activeGroup) ? (
+            {/* 2. Tile Inspector Panel */}
+            {primarySelectedTile || activeGroup ? (
               <section
                 data-testid="tile-inspector"
-                aria-label="Tile Inspector"
+                aria-label={t.rightPanel.inspectorTitle}
                 className="order-4 lg:order-2 shrink-0 rounded-2xl border border-[#5943A8]/30 bg-white p-3.5 shadow-xs"
               >
                 <div className="flex items-center justify-between gap-2">
                   <h2 className="text-xs font-extrabold uppercase tracking-wider text-[#39286F]">
-                    Tile Inspector
+                    {t.rightPanel.inspectorTitle}
                   </h2>
                   <div className="flex items-center gap-1">
                     <button
                       type="button"
                       onClick={() => setInspectorCollapsed((v) => !v)}
-                      aria-label={inspectorCollapsed ? 'Expand Tile Inspector' : 'Collapse Tile Inspector'}
+                      aria-label={
+                        inspectorCollapsed
+                          ? t.rightPanel.expandInspectorAria
+                          : t.rightPanel.collapseInspectorAria
+                      }
                       className="inline-flex h-6 w-6 items-center justify-center rounded-md text-slate-500 hover:bg-[#F7F5FC]"
                     >
                       {inspectorCollapsed ? (
@@ -1136,7 +1206,7 @@ export const AlgebraWorkshop: React.FC<AlgebraWorkshopProps> = ({
                         setSelectedIds([]);
                         setActiveGroupId(null);
                       }}
-                      aria-label="Clear tile selection"
+                      aria-label={t.rightPanel.clearSelectionAria}
                       className="inline-flex h-6 w-6 items-center justify-center rounded-md text-slate-500 hover:bg-[#F7F5FC]"
                     >
                       <X className="h-3.5 w-3.5" />
@@ -1157,14 +1227,16 @@ export const AlgebraWorkshop: React.FC<AlgebraWorkshopProps> = ({
                         <div className="min-w-0 flex-1 text-xs">
                           <p className="font-math text-sm font-bold text-[#39286F]">
                             {getTileLabel(primarySelectedTile.type, primarySelectedTile.sign)}
-                            {selectedTiles.length > 1 ? ` (+${selectedTiles.length - 1} more)` : ''}
+                            {selectedTiles.length > 1
+                              ? ` (${t.rightPanel.moreSelected(selectedTiles.length - 1)})`
+                              : ''}
                           </p>
                           <p className="text-[11px] text-slate-600">
-                            {TILE_RATIO_META[primarySelectedTile.type].family} ·{' '}
-                            {TILE_RATIO_META[primarySelectedTile.type].ratio}
+                            {getTileRatioMeta(primarySelectedTile.type, lang).family} ·{' '}
+                            {getTileRatioMeta(primarySelectedTile.type, lang).ratio}
                           </p>
                           <p className="text-[11px] text-slate-500">
-                            Status:{' '}
+                            {t.rightPanel.statusLabel}{' '}
                             <strong
                               className={
                                 isTileActive(primarySelectedTile)
@@ -1172,7 +1244,9 @@ export const AlgebraWorkshop: React.FC<AlgebraWorkshopProps> = ({
                                   : 'text-slate-600'
                               }
                             >
-                              {isTileActive(primarySelectedTile) ? 'Active (counted)' : 'Faded (cancelled)'}
+                              {isTileActive(primarySelectedTile)
+                                ? t.rightPanel.statusActive
+                                : t.rightPanel.statusCancelled}
                             </strong>
                           </p>
                         </div>
@@ -1182,15 +1256,17 @@ export const AlgebraWorkshop: React.FC<AlgebraWorkshopProps> = ({
                     {activeGroup && (
                       <div className="flex items-center justify-between rounded-xl border border-[#5943A8]/20 bg-[#FAF8FF] px-3 py-2 text-xs">
                         <span className="font-semibold text-[#39286F]">
-                          Group <strong className="font-math">{activeGroup.label}</strong> ({activeGroup.count} tiles)
+                          {t.rightPanel.groupWord}{' '}
+                          <strong className="font-math">{activeGroup.label}</strong> (
+                          {activeGroup.count} {t.workspace.tilesWord})
                         </span>
                         <button
                           type="button"
                           onClick={() => handleUngroupFromInspector(activeGroup.groupId)}
-                          className="inline-flex items-center gap-1 rounded-lg border border-[#E5E0F3] bg-white px-2 py-1 text-[11px] font-semibold text-[#5943A8] hover:border-[#5943A8]"
+                          className="inline-flex items-center gap-1 rounded-lg border border-[#E5E0F3] bg-white px-2 py-1 text-[11px] font-semibold text-[#5943A8] hover:border-[#5943A8] whitespace-nowrap"
                         >
                           <Unlink className="h-3 w-3" />
-                          Ungroup
+                          {t.workspace.ungroup}
                         </button>
                       </div>
                     )}
@@ -1200,18 +1276,18 @@ export const AlgebraWorkshop: React.FC<AlgebraWorkshopProps> = ({
                         <button
                           type="button"
                           onClick={handleDuplicateSelectedTile}
-                          className="inline-flex min-h-[34px] items-center justify-center gap-1.5 rounded-xl border border-[#E5E0F3] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#39286F] hover:border-[#5943A8] hover:bg-[#F7F5FC]"
+                          className="inline-flex min-h-[34px] items-center justify-center gap-1.5 rounded-xl border border-[#E5E0F3] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#39286F] hover:border-[#5943A8] hover:bg-[#F7F5FC] whitespace-nowrap"
                         >
                           <Copy className="h-3.5 w-3.5 text-[#5943A8]" />
-                          Duplicate
+                          {t.rightPanel.duplicate}
                         </button>
                         <button
                           type="button"
                           onClick={handleDeleteSelectedFromInspector}
-                          className="inline-flex min-h-[34px] items-center justify-center gap-1.5 rounded-xl border border-[#C94438]/30 bg-[#FFF2F0] px-2.5 py-1.5 text-xs font-semibold text-[#9B2F25] hover:bg-[#FFE3DF]"
+                          className="inline-flex min-h-[34px] items-center justify-center gap-1.5 rounded-xl border border-[#C94438]/30 bg-[#FFF2F0] px-2.5 py-1.5 text-xs font-semibold text-[#9B2F25] hover:bg-[#FFE3DF] whitespace-nowrap"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
-                          Remove
+                          {t.rightPanel.remove}
                         </button>
                       </div>
                     )}
@@ -1221,33 +1297,34 @@ export const AlgebraWorkshop: React.FC<AlgebraWorkshopProps> = ({
             ) : (
               <section
                 data-testid="tile-inspector-empty"
-                aria-label="Tile Inspector"
+                aria-label={t.rightPanel.inspectorTitle}
                 className="hidden lg:block shrink-0 rounded-2xl border border-[#E5E0F3] bg-white p-3.5 text-xs text-slate-600 shadow-xs"
               >
                 <div className="flex items-center gap-2 font-extrabold uppercase tracking-wider text-[#39286F]">
                   <Layers className="h-3.5 w-3.5 text-[#5943A8]" />
-                  Tile Inspector
+                  {t.rightPanel.inspectorTitle}
                 </div>
                 <p className="mt-1.5 text-[11px] leading-relaxed text-slate-500">
-                  Select any tile or snapped group on the canvas to inspect its term family, dimensions, status, duplicate it, or ungroup.
+                  {t.rightPanel.inspectorEmptyHint}
                 </p>
               </section>
             )}
 
-            {/* 3. Mission / Exploration Guide + Hints + Math Explanation */}
+            {/* 3. Exploration Guide + Quick Starters + Hints + Math Explanation */}
             <section
-              aria-label="Guide and Hints"
+              aria-label={t.rightPanel.guideTitle}
               className="order-5 lg:order-3 shrink-0 rounded-2xl border border-[#E5E0F3] bg-white p-3.5 shadow-xs"
             >
               <div className="flex items-center justify-between gap-2">
                 <button
                   type="button"
                   onClick={() => setGuideExpanded((v) => !v)}
+                  aria-expanded={guideExpanded}
                   className="flex flex-1 items-center justify-between text-left"
                 >
                   <span className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-[#39286F]">
                     <BookOpen className="h-3.5 w-3.5 text-[#5943A8]" />
-                    {activeMission ? 'Mission Guide' : 'Exploration Guide'}
+                    {t.rightPanel.guideTitle}
                   </span>
                   {guideExpanded ? (
                     <ChevronUp className="h-4 w-4 text-slate-500" />
@@ -1261,48 +1338,54 @@ export const AlgebraWorkshop: React.FC<AlgebraWorkshopProps> = ({
                 <button
                   type="button"
                   onClick={handleShowHint}
-                  className="inline-flex items-center gap-1 rounded-xl bg-[#F4C95D]/30 px-2.5 py-1.5 text-[11px] font-semibold text-[#6F4E07] hover:bg-[#F4C95D]/50"
+                  className="inline-flex items-center gap-1 rounded-xl bg-[#F4C95D]/30 px-2.5 py-1.5 text-[11px] font-semibold text-[#6F4E07] hover:bg-[#F4C95D]/50 whitespace-nowrap"
                 >
                   <Lightbulb className="h-3.5 w-3.5" />
-                  Hint
+                  {t.rightPanel.hint}
                 </button>
                 <button
                   type="button"
                   onClick={handleExplain}
-                  className="inline-flex items-center gap-1 rounded-xl border border-[#E5E0F3] bg-white px-2.5 py-1.5 text-[11px] font-semibold text-[#39286F] hover:bg-[#F7F5FC]"
+                  className="inline-flex items-center gap-1 rounded-xl border border-[#E5E0F3] bg-white px-2.5 py-1.5 text-[11px] font-semibold text-[#39286F] hover:bg-[#F7F5FC] whitespace-nowrap"
                 >
                   <HelpCircle className="h-3.5 w-3.5" />
-                  Explain Result
+                  {t.rightPanel.explainResult}
                 </button>
               </div>
 
               {guideExpanded && (
-                <div className="mt-2.5 space-y-2 text-xs text-slate-700">
-                  <p className="leading-relaxed">
-                    {activeMission
-                      ? activeMission.instructions
-                      : 'Explore both X Family (x², x, 1) and Y Family (y, xy, y²) tiles. Unlike terms like x and y stay distinct, while + and − tiles of the exact same type form Zero Pairs.'}
+                <div className="mt-2.5 space-y-2.5 text-xs text-slate-700">
+                  <p className="leading-relaxed">{t.rightPanel.guideBody}</p>
+                  <p className="rounded-lg bg-[#F7F5FC] px-2.5 py-1.5 text-[11px] text-slate-600">
+                    {t.rightPanel.shortcutsHint}
                   </p>
-                  {activeMission?.lkpdPrompt && (
-                    <p className="rounded-xl bg-[#F7F5FC] px-3 py-2 text-[11px] text-[#39286F]">
-                      <strong>Observation Note:</strong> {activeMission.lkpdPrompt}
+                  <div>
+                    <p className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-[#5943A8]">
+                      {t.rightPanel.quickStartersTitle}
                     </p>
-                  )}
-                  {revealedHints > 0 && activeMission && (
-                    <div className="space-y-1 rounded-xl border border-[#F4C95D] bg-[#FFFBEB] p-2.5 text-[11px] text-[#78530A]">
-                      {activeMission.hints.slice(0, revealedHints).map((hint, idx) => (
-                        <p key={idx}>
-                          <strong>Hint {idx + 1}:</strong> {hint}
-                        </p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {QUICK_STARTERS.map((starter) => (
+                        <button
+                          key={starter.id}
+                          type="button"
+                          data-testid={starter.id}
+                          onClick={() => handleLoadStarter(starter)}
+                          className="rounded-lg border border-[#E5E0F3] bg-[#FAF9FE] px-2.5 py-1 font-math text-[11px] font-bold text-[#39286F] transition-colors hover:border-[#5943A8] hover:bg-[#EFEAFD] whitespace-nowrap"
+                        >
+                          {starter.label}
+                        </button>
                       ))}
                     </div>
-                  )}
+                  </div>
                 </div>
               )}
 
               {explanationText && (
-                <div className="mt-2.5 rounded-xl border border-[#2D6DF6]/30 bg-[#EEF4FC] px-3 py-2 text-[11px] leading-relaxed text-[#1E3A8A]">
-                  <strong>Explanation:</strong> {explanationText}
+                <div
+                  data-testid="workspace-explanation"
+                  className="mt-2.5 rounded-xl border border-[#2D6DF6]/30 bg-[#EEF4FC] px-3 py-2 text-[11px] leading-relaxed text-[#1E3A8A]"
+                >
+                  <strong>{t.rightPanel.explanationLabel}</strong> {explanationText}
                 </div>
               )}
             </section>
@@ -1313,7 +1396,6 @@ export const AlgebraWorkshop: React.FC<AlgebraWorkshopProps> = ({
       {/* Mobile / Tablet Bottom Sheet Tile Palette Drawer (only in Expression mode < lg) */}
       {mode === 'explore' && (
         <div className="lg:hidden">
-          {/* Sticky Bottom Trigger */}
           {!mobileDrawerOpen && (
             <div className="fixed inset-x-0 bottom-0 z-40 border-t border-[#D6CEF0] bg-white/95 px-3 py-2 shadow-[0_-4px_16px_rgba(57,40,111,0.1)] backdrop-blur-xs">
               <button
@@ -1323,10 +1405,12 @@ export const AlgebraWorkshop: React.FC<AlgebraWorkshopProps> = ({
                 className="flex w-full min-h-[42px] items-center justify-between rounded-xl bg-[#5943A8] px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-[#39286F]"
               >
                 <span className="inline-flex items-center gap-2">
-                  <span>Open Tile Palette</span>
+                  <span>{t.palette.openDrawer}</span>
                   {selectedPaletteTile && (
                     <span className="rounded-md bg-white/20 px-1.5 py-0.5 font-math text-[11px]">
-                      Tap: {getTileLabel(selectedPaletteTile.type, selectedPaletteTile.sign)}
+                      {t.palette.tapBadge(
+                        getTileLabel(selectedPaletteTile.type, selectedPaletteTile.sign)
+                      )}
                     </span>
                   )}
                 </span>
@@ -1335,7 +1419,6 @@ export const AlgebraWorkshop: React.FC<AlgebraWorkshopProps> = ({
             </div>
           )}
 
-          {/* Expandable Bottom Sheet Drawer */}
           {mobileDrawerOpen && (
             <div
               data-testid="mobile-palette-drawer"
@@ -1343,7 +1426,7 @@ export const AlgebraWorkshop: React.FC<AlgebraWorkshopProps> = ({
             >
               <div className="mb-2 flex items-center justify-between">
                 <span className="text-xs font-extrabold uppercase tracking-wider text-[#39286F]">
-                  Tile Palette (X &amp; Y Families)
+                  {t.palette.drawerTitle}
                 </span>
                 <button
                   type="button"
@@ -1351,7 +1434,7 @@ export const AlgebraWorkshop: React.FC<AlgebraWorkshopProps> = ({
                   onClick={() => setMobileDrawerOpen(false)}
                   className="inline-flex min-h-[30px] items-center gap-1 rounded-lg border border-[#E5E0F3] bg-[#F7F5FC] px-2.5 py-1 text-xs font-semibold text-[#39286F]"
                 >
-                  <span>Hide</span>
+                  <span>{t.palette.hideDrawer}</span>
                   <ChevronDown className="h-3.5 w-3.5" />
                 </button>
               </div>
@@ -1378,36 +1461,30 @@ export const AlgebraWorkshop: React.FC<AlgebraWorkshopProps> = ({
       {mode === 'equation' && (
         <div className="flex-1 overflow-y-auto p-3 sm:p-4">
           <div className="mx-auto flex max-w-[1200px] flex-col gap-3">
-            {activeMission && (
-              <div className="rounded-2xl border border-[#E5E0F3] bg-white px-4 py-3 text-xs text-slate-700">
-                <strong className="text-[#39286F]">Mission Goal:</strong> {activeMission.instructions}
-              </div>
-            )}
-
-            {!activeMission && (
-              <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-[#E5E0F3] bg-white px-4 py-3">
-                <span className="text-xs font-semibold text-slate-600">
-                  Choose a sample equation:
-                </span>
-                {PRESET_EQUATIONS.map((preset, idx) => (
-                  <button
-                    key={preset.label}
-                    type="button"
-                    onClick={() => {
-                      setPresetIdx(idx);
-                      resetEquationHistory(createInitialEquationState(preset.left, preset.right));
-                    }}
-                    className={`rounded-lg px-3 py-1.5 font-math text-xs font-bold transition-colors ${
-                      presetIdx === idx
-                        ? 'bg-[#5943A8] text-white'
-                        : 'bg-[#F7F5FC] text-[#39286F] hover:bg-[#EAE3F9]'
-                    }`}
-                  >
-                    {preset.label}
-                  </button>
-                ))}
-              </div>
-            )}
+            <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-[#E5E0F3] bg-white px-4 py-3">
+              <span className="text-xs font-semibold text-slate-600">
+                {t.equation.chooseSample}
+              </span>
+              {PRESET_EQUATIONS.map((preset, idx) => (
+                <button
+                  key={preset.label}
+                  type="button"
+                  onClick={() => {
+                    setPresetIdx(idx);
+                    resetEquationHistory(
+                      createInitialEquationState(preset.left, preset.right, lang)
+                    );
+                  }}
+                  className={`rounded-lg px-3 py-1.5 font-math text-xs font-bold transition-colors whitespace-nowrap ${
+                    presetIdx === idx
+                      ? 'bg-[#5943A8] text-white'
+                      : 'bg-[#F7F5FC] text-[#39286F] hover:bg-[#EAE3F9]'
+                  }`}
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
 
             <EquationBalanceBoard
               equationState={equationState}
@@ -1417,31 +1494,12 @@ export const AlgebraWorkshop: React.FC<AlgebraWorkshopProps> = ({
               onUndo={handleUndoEquation}
               onRedo={handleRedoEquation}
               onResetEquation={() => {
-                if (activeMission?.initialEquation) {
-                  resetEquationHistory(
-                    createInitialEquationState(
-                      activeMission.initialEquation.left,
-                      activeMission.initialEquation.right
-                    )
-                  );
-                } else {
-                  const preset = PRESET_EQUATIONS[presetIdx];
-                  resetEquationHistory(createInitialEquationState(preset.left, preset.right));
-                }
+                const preset = PRESET_EQUATIONS[presetIdx];
+                resetEquationHistory(
+                  createInitialEquationState(preset.left, preset.right, lang)
+                );
               }}
-              expectedSolution={
-                activeMission?.validationRule.targetVariableValue ??
-                PRESET_EQUATIONS[presetIdx].solution
-              }
-              onZeroPairsCleared={onZeroPairsCleared}
-              onSolved={() => {
-                onEquationSolved?.();
-                if (activeMission) {
-                  const nextAttempts = attempts + 1;
-                  setAttempts(nextAttempts);
-                  onMissionSuccess?.(activeMission, nextAttempts, revealedHints);
-                }
-              }}
+              expectedSolution={PRESET_EQUATIONS[presetIdx].solution}
             />
           </div>
         </div>

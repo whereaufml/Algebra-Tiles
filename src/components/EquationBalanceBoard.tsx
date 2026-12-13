@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -18,6 +18,7 @@ import {
   formatEquation,
 } from '../engine/EquationSolver';
 import { countTileStatuses, findZeroPairs, formatExpression } from '../engine/MathEngine';
+import { useLanguage } from '../i18n/LanguageContext';
 import { TileVisual } from './Tile';
 
 interface EquationBalanceBoardProps {
@@ -82,11 +83,16 @@ export const EquationBalanceBoard: React.FC<EquationBalanceBoardProps> = ({
   onSolved,
   onZeroPairsCleared,
 }) => {
+  const { lang, t } = useLanguage();
   const [targetSide, setTargetSide] = React.useState<'both' | 'left' | 'right'>('both');
   const [checkMessage, setCheckMessage] = React.useState<{
     tone: 'success' | 'warning';
     text: string;
   } | null>(null);
+
+  useEffect(() => {
+    setCheckMessage(null);
+  }, [lang]);
 
   const leftZeroPairs = findZeroPairs(equationState.leftTiles);
   const rightZeroPairs = findZeroPairs(equationState.rightTiles);
@@ -101,14 +107,14 @@ export const EquationBalanceBoard: React.FC<EquationBalanceBoardProps> = ({
   const rightIds = new Set(rightZeroPairs.flatMap(([a, b]) => [a.id, b.id]));
 
   const handleApplyTile = (type: TileType, sign: TileSign) => {
-    const res = applyTileToEquationSide(equationState, targetSide, type, sign, 1);
+    const res = applyTileToEquationSide(equationState, targetSide, type, sign, 1, lang);
     onChangeEquation(res.nextState);
     setCheckMessage(null);
   };
 
   const handleSimplifyZeroPairs = () => {
     const before = totalPairs;
-    const res = eliminateEquationZeroPairs(equationState);
+    const res = eliminateEquationZeroPairs(equationState, lang);
     onChangeEquation(res.nextState);
     if (before > 0) {
       onZeroPairsCleared?.(before);
@@ -117,13 +123,13 @@ export const EquationBalanceBoard: React.FC<EquationBalanceBoardProps> = ({
   };
 
   const handleClearCancelled = () => {
-    const res = clearEquationCancelledTiles(equationState);
+    const res = clearEquationCancelledTiles(equationState, lang);
     onChangeEquation(res.nextState);
     setCheckMessage(null);
   };
 
   const handleCheckSolution = () => {
-    const res = checkEquationSolved(equationState, expectedSolution);
+    const res = checkEquationSolved(equationState, expectedSolution, lang);
     setCheckMessage({
       tone: res.solved ? 'success' : 'warning',
       text: res.message,
@@ -139,20 +145,16 @@ export const EquationBalanceBoard: React.FC<EquationBalanceBoardProps> = ({
       <div className="rounded-2xl border border-[#E5E0F3] bg-white p-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h3 className="text-sm font-bold text-[#39286F]">
-              Equation Balance Operations
-            </h3>
-            <p className="text-xs text-slate-600">
-              Choose an operation target (Left Side, Right Side, or Both Sides Balanced), then add tiles.
-            </p>
+            <h3 className="text-sm font-bold text-[#39286F]">{t.equation.title}</h3>
+            <p className="text-xs text-slate-600">{t.equation.subtitle}</p>
           </div>
 
           <div className="inline-flex rounded-xl bg-[#F7F5FC] p-1 border border-[#E5E0F3]">
             {(
               [
-                { id: 'both', label: 'Both Sides (Balanced)' },
-                { id: 'left', label: 'Left Side Only' },
-                { id: 'right', label: 'Right Side Only' },
+                { id: 'both', label: t.equation.bothSides },
+                { id: 'left', label: t.equation.leftOnly },
+                { id: 'right', label: t.equation.rightOnly },
               ] as const
             ).map((opt) => (
               <button
@@ -185,7 +187,7 @@ export const EquationBalanceBoard: React.FC<EquationBalanceBoardProps> = ({
                 key={btn.label}
                 type="button"
                 onClick={() => handleApplyTile(btn.type, btn.sign)}
-                className={`rounded-xl px-3.5 py-2 font-math text-xs font-bold transition-transform hover:scale-[1.03] ${
+                className={`rounded-xl px-3.5 py-2 font-math text-xs font-bold transition-transform hover:scale-[1.03] whitespace-nowrap ${
                   btn.sign === 1
                     ? btn.type === '1'
                       ? 'bg-[#F6C431] text-[#1E293B] border border-[#C99708] hover:bg-[#EAB308]'
@@ -195,7 +197,7 @@ export const EquationBalanceBoard: React.FC<EquationBalanceBoardProps> = ({
                     : 'bg-[#D4F3EC] text-[#B91C1C] border border-[#D64545] hover:bg-[#BFECE2]'
                 }`}
               >
-                Add {btn.label}
+                {t.equation.addPrefix} {btn.label}
               </button>
             ))}
           </div>
@@ -208,7 +210,7 @@ export const EquationBalanceBoard: React.FC<EquationBalanceBoardProps> = ({
               className="inline-flex items-center gap-1.5 rounded-xl bg-[#EF8748] px-3 py-2 text-xs font-semibold text-white hover:bg-[#D96A27] disabled:opacity-40 whitespace-nowrap"
             >
               <Wand2 className="h-3.5 w-3.5" />
-              Match Zero Pairs ({totalPairs})
+              {t.equation.matchZeroPairs} ({totalPairs})
             </button>
 
             <button
@@ -218,7 +220,8 @@ export const EquationBalanceBoard: React.FC<EquationBalanceBoardProps> = ({
               className="inline-flex items-center gap-1.5 rounded-xl border border-[#D6CEF0] bg-white px-3 py-2 text-xs font-semibold text-[#5943A8] hover:bg-[#F7F5FC] disabled:opacity-40 whitespace-nowrap"
             >
               <Scissors className="h-3.5 w-3.5" />
-              Clear Cancelled Tiles{totalCancelled > 0 ? ` (${totalCancelled})` : ''}
+              {t.equation.clearCancelled}
+              {totalCancelled > 0 ? ` (${totalCancelled})` : ''}
             </button>
 
             <button
@@ -227,7 +230,7 @@ export const EquationBalanceBoard: React.FC<EquationBalanceBoardProps> = ({
               className="inline-flex items-center gap-1.5 rounded-xl bg-[#27A89A] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#1E8E82] whitespace-nowrap"
             >
               <CheckCircle2 className="h-3.5 w-3.5" />
-              Check Solution
+              {t.equation.checkSolution}
             </button>
 
             {onUndo && (
@@ -238,11 +241,11 @@ export const EquationBalanceBoard: React.FC<EquationBalanceBoardProps> = ({
                   onUndo();
                 }}
                 disabled={!canUndo}
-                aria-label="Equation Undo"
+                aria-label={`Equation ${t.header.undo}`}
                 className="inline-flex items-center gap-1 rounded-xl border border-[#E5E0F3] bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40 whitespace-nowrap"
               >
                 <Undo2 className="h-3.5 w-3.5" />
-                Undo
+                {t.header.undo}
               </button>
             )}
 
@@ -254,11 +257,11 @@ export const EquationBalanceBoard: React.FC<EquationBalanceBoardProps> = ({
                   onRedo();
                 }}
                 disabled={!canRedo}
-                aria-label="Equation Redo"
+                aria-label={`Equation ${t.header.redo}`}
                 className="inline-flex items-center gap-1 rounded-xl border border-[#E5E0F3] bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40 whitespace-nowrap"
               >
                 <Redo2 className="h-3.5 w-3.5" />
-                Redo
+                {t.header.redo}
               </button>
             )}
 
@@ -271,7 +274,7 @@ export const EquationBalanceBoard: React.FC<EquationBalanceBoardProps> = ({
               className="inline-flex items-center gap-1 rounded-xl border border-[#E5E0F3] bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
             >
               <RotateCcw className="h-3.5 w-3.5" />
-              Reset
+              {t.workspace.reset}
             </button>
           </div>
         </div>
@@ -293,13 +296,9 @@ export const EquationBalanceBoard: React.FC<EquationBalanceBoardProps> = ({
         )}
         <div>
           <p className="font-semibold">
-            {equationState.isBalanced
-              ? 'Balance Status: Equation Balanced'
-              : 'Balance Status: Unbalanced!'}
+            {equationState.isBalanced ? t.equation.balanceOk : t.equation.balanceBad}
           </p>
-          <p className="mt-0.5 text-xs leading-relaxed">
-            {equationState.lastActionNote}
-          </p>
+          <p className="mt-0.5 text-xs leading-relaxed">{equationState.lastActionNote}</p>
         </div>
       </div>
 
@@ -322,7 +321,7 @@ export const EquationBalanceBoard: React.FC<EquationBalanceBoardProps> = ({
         <div className="flex flex-col rounded-2xl border-2 border-[#D6CEF0] bg-white p-4">
           <div className="mb-3 flex items-center justify-between border-b border-[#F0ECF9] pb-2">
             <span className="text-xs font-bold uppercase tracking-wider text-[#5943A8]">
-              Left Side
+              {t.equation.leftSide}
             </span>
             <span className="font-math text-lg font-bold text-[#39286F] tabular-nums">
               {formatExpression(equationState.leftTiles, true)}
@@ -330,7 +329,7 @@ export const EquationBalanceBoard: React.FC<EquationBalanceBoardProps> = ({
           </div>
           <div className="flex min-h-[190px] flex-wrap content-start gap-2.5">
             {equationState.leftTiles.length === 0 ? (
-              <span className="text-xs text-slate-400">Empty (0)</span>
+              <span className="text-xs text-slate-400">{t.equation.emptyZero}</span>
             ) : (
               equationState.leftTiles.map((tile) => (
                 <div key={tile.id} className="animate-tile-pop">
@@ -358,7 +357,7 @@ export const EquationBalanceBoard: React.FC<EquationBalanceBoardProps> = ({
             =
           </div>
           <span className="text-[11px] font-semibold text-slate-500">
-            {equationState.isBalanced ? 'Balanced' : 'Tilted'}
+            {equationState.isBalanced ? t.equation.balancedWord : t.equation.tiltedWord}
           </span>
         </div>
 
@@ -366,7 +365,7 @@ export const EquationBalanceBoard: React.FC<EquationBalanceBoardProps> = ({
         <div className="flex flex-col rounded-2xl border-2 border-[#D6CEF0] bg-white p-4">
           <div className="mb-3 flex items-center justify-between border-b border-[#F0ECF9] pb-2">
             <span className="text-xs font-bold uppercase tracking-wider text-[#5943A8]">
-              Right Side
+              {t.equation.rightSide}
             </span>
             <span className="font-math text-lg font-bold text-[#39286F] tabular-nums">
               {formatExpression(equationState.rightTiles, true)}
@@ -374,7 +373,7 @@ export const EquationBalanceBoard: React.FC<EquationBalanceBoardProps> = ({
           </div>
           <div className="flex min-h-[190px] flex-wrap content-start gap-2.5">
             {equationState.rightTiles.length === 0 ? (
-              <span className="text-xs text-slate-400">Empty (0)</span>
+              <span className="text-xs text-slate-400">{t.equation.emptyZero}</span>
             ) : (
               equationState.rightTiles.map((tile) => (
                 <div key={tile.id} className="animate-tile-pop">
@@ -396,7 +395,7 @@ export const EquationBalanceBoard: React.FC<EquationBalanceBoardProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <span className="text-xs font-semibold text-[#5943A8]">
-              CURRENT ACTIVE EQUATION:{' '}
+              {t.equation.currentActiveEq}{' '}
             </span>
             <span
               data-testid="equation-expression"
@@ -407,19 +406,22 @@ export const EquationBalanceBoard: React.FC<EquationBalanceBoardProps> = ({
           </div>
           <div className="flex items-center gap-2.5 text-xs text-slate-600">
             <span data-testid="eq-active-count" className="font-semibold text-[#39286F]">
-              Active Tiles: {totalActive}
+              {t.equation.activeTiles} {totalActive}
             </span>
             <span aria-hidden="true">·</span>
             <span data-testid="eq-cancelled-count" className="font-medium text-slate-500">
-              Faded Tiles: {totalCancelled}
+              {t.equation.fadedTiles} {totalCancelled}
             </span>
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-3 border-t border-[#E5E0F3] pt-1.5 text-[11px] text-slate-600">
           <span className="inline-flex items-center gap-1.5">
             <span className="inline-block h-2.5 w-3.5 rounded-xs bg-[#0CA789]" aria-hidden="true" />
-            <span className="inline-block h-2.5 w-3.5 rounded-xs bg-[#F6C431] border border-[#C99708]" aria-hidden="true" />
-            <span>Solid = active positive (counted)</span>
+            <span
+              className="inline-block h-2.5 w-3.5 rounded-xs bg-[#F6C431] border border-[#C99708]"
+              aria-hidden="true"
+            />
+            <span>{t.equation.legendPos}</span>
           </span>
           <span className="inline-flex items-center gap-1.5">
             <span
@@ -430,14 +432,14 @@ export const EquationBalanceBoard: React.FC<EquationBalanceBoardProps> = ({
               }}
               aria-hidden="true"
             />
-            <span>Pale + red stripes = active negative (counted)</span>
+            <span>{t.equation.legendNeg}</span>
           </span>
           <span className="inline-flex items-center gap-1.5">
             <span
               className="inline-block h-2.5 w-4 rounded-xs border border-dashed border-slate-500/50 bg-[#0CA789]/15"
               aria-hidden="true"
             />
-            <span>Faded = cancelled zero pair, not counted</span>
+            <span>{t.equation.legendFaded}</span>
           </span>
         </div>
       </div>

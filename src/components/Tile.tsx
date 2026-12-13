@@ -1,6 +1,7 @@
 import React from 'react';
 import { Tile as TileModel, TileSign, TileStatus, TileType } from '../types/algebra';
 import { getTermSymbol, getTileDimsForLayout } from '../engine/MathEngine';
+import { useLanguage } from '../i18n/LanguageContext';
 
 interface TileVisualProps {
   type: TileType;
@@ -138,6 +139,7 @@ export const TileVisual: React.FC<TileVisualProps> = ({
   style,
   ariaLabel,
 }) => {
+  const { t } = useLanguage();
   const rawPatternId = React.useId();
   const stripePatternId = `neg-stripes-${rawPatternId.replace(/[^a-zA-Z0-9_-]/g, '')}`;
   const { width, height } = getTileDimensions(type, compact);
@@ -195,8 +197,8 @@ export const TileVisual: React.FC<TileVisualProps> = ({
       aria-label={
         ariaLabel ||
         (isCancelled
-          ? `${fullLabel} tile (cancelled as zero pair, not counted)`
-          : `${fullLabel} tile`)
+          ? t.tileAria.cancelledGeneric(fullLabel)
+          : t.tileAria.activeGeneric(fullLabel))
       }
       aria-pressed={selected}
       style={{
@@ -367,6 +369,7 @@ export const WorkspaceTileItem: React.FC<DraggableWorkspaceTileProps> = ({
   containerRef,
   snapToGrid,
 }) => {
+  const { t } = useLanguage();
   const [isDragging, setIsDragging] = React.useState(false);
   const [isTouchDrag, setIsTouchDrag] = React.useState(false);
 
@@ -594,8 +597,8 @@ export const WorkspaceTileItem: React.FC<DraggableWorkspaceTileProps> = ({
         } ${dropHighlight === 'mismatch' ? 'ring-3 ring-[#C94438] ring-offset-2' : ''}`}
         ariaLabel={
           isCancelled
-            ? `${getTileLabel(tile.type, tile.sign)} tile (faded — cancelled as zero pair)`
-            : `${getTileLabel(tile.type, tile.sign)} tile on board`
+            ? t.tileAria.cancelledBoard(getTileLabel(tile.type, tile.sign))
+            : t.tileAria.activeBoard(getTileLabel(tile.type, tile.sign))
         }
       />
     </div>

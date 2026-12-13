@@ -1,4 +1,5 @@
-import { ExpressionSummary, Tile, TileSign, TileType } from '../types/algebra';
+import { AppLanguage, ExpressionSummary, Tile, TileSign, TileType } from '../types/algebra';
+import { getTermLabelLocalized } from '../i18n/workshopI18n';
 
 let tileCounter = 0;
 
@@ -322,6 +323,7 @@ export interface EliminateZeroPairsOptions {
   boardWidth?: number;
   boardHeight?: number;
   targetTileIds?: string[];
+  lang?: AppLanguage;
 }
 
 interface BoxRect {
@@ -509,6 +511,7 @@ export function eliminateZeroPairs(
 ): ZeroPairEliminationResult {
   const boardWidth = options.boardWidth ?? 540;
   const boardHeight = options.boardHeight ?? 340;
+  const lang: AppLanguage = options.lang ?? 'en';
   const scopedSet = options.targetTileIds?.length ? new Set(options.targetTileIds) : null;
   const candidateTiles = scopedSet
     ? tiles.filter((t) => scopedSet.has(t.id) && isTileActive(t))
@@ -522,7 +525,9 @@ export function eliminateZeroPairs(
       removedPairs: [],
       removedCount: 0,
       explanation:
-        'No active zero pairs can be formed yet. A zero pair requires two active tiles of the exact same term type with opposite signs (such as +x with −x, or +y with −y).',
+        lang === 'id'
+          ? 'Belum ada pasangan nol aktif yang dapat dibentuk. Pasangan nol memerlukan dua ubin aktif dengan jenis suku yang sama persis dan tanda berlawanan (misalnya +x dengan −x, atau +y dengan −y).'
+          : 'No active zero pairs can be formed yet. A zero pair requires two active tiles of the exact same term type with opposite signs (such as +x with −x, or +y with −y).',
     };
   }
 
@@ -667,24 +672,26 @@ export function eliminateZeroPairs(
     return `+${term} + (−${term}) = 0`;
   });
 
+  const nextExpr = formatExpression(remainingTiles, true);
+  const pairSummary = Array.from(new Set(pairLabels)).join(', ');
+
   return {
     remainingTiles,
     activeTiles,
     removedPairs: pairs,
     removedCount: pairs.length,
-    explanation: `Nice! ${pairs.length} zero pair(s) cancelled out (${Array.from(
-      new Set(pairLabels)
-    ).join(', ')}). Cancelled pairs appear faded and are no longer counted in the expression (${formatExpression(
-      remainingTiles,
-      true
-    )}).`,
+    explanation:
+      lang === 'id'
+        ? `Bagus! ${pairs.length} pasangan nol saling meniadakan (${pairSummary}). Pasangan yang ditiadakan tampil samar dan tidak lagi dihitung dalam ekspresi (${nextExpr}).`
+        : `Nice! ${pairs.length} zero pair(s) cancelled out (${pairSummary}). Cancelled pairs appear faded and are no longer counted in the expression (${nextExpr}).`,
   };
 }
 
 export function eliminateSpecificZeroPair(
   tiles: Tile[],
   tileAId: string,
-  tileBId: string
+  tileBId: string,
+  lang: AppLanguage = 'en'
 ): ZeroPairEliminationResult {
   const tileA = tiles.find((t) => t.id === tileAId);
   const tileB = tiles.find((t) => t.id === tileBId);
@@ -696,7 +703,9 @@ export function eliminateSpecificZeroPair(
       removedPairs: [],
       removedCount: 0,
       explanation:
-        'These two tiles cannot form an active zero pair. Zero pairs only apply to two active tiles of the same term type with opposite signs (+ and −).',
+        lang === 'id'
+          ? 'Kedua ubin ini tidak dapat membentuk pasangan nol aktif. Pasangan nol hanya berlaku untuk dua ubin aktif berjenis suku sama dengan tanda berlawanan (+ dan −).'
+          : 'These two tiles cannot form an active zero pair. Zero pairs only apply to two active tiles of the same term type with opposite signs (+ and −).',
     };
   }
 
@@ -708,20 +717,24 @@ export function eliminateSpecificZeroPair(
   );
   const activeTiles = getActiveTiles(remainingTiles);
   const term = getTermSymbol(tileA.type);
+  const nextExpr = formatExpression(remainingTiles, true);
 
   return {
     remainingTiles,
     activeTiles,
     removedPairs: [[tileA, tileB]],
     removedCount: 1,
-    explanation: `Nice! Zero pair +${term} and −${term} cancelled out (= 0). Both tiles are now faded and no longer counted; remaining active expression: ${formatExpression(
-      remainingTiles,
-      true
-    )}.`,
+    explanation:
+      lang === 'id'
+        ? `Bagus! Pasangan nol +${term} dan −${term} saling meniadakan (= 0). Kedua ubin kini tampil samar dan tidak lagi dihitung; ekspresi aktif tersisa: ${nextExpr}.`
+        : `Nice! Zero pair +${term} and −${term} cancelled out (= 0). Both tiles are now faded and no longer counted; remaining active expression: ${nextExpr}.`,
   };
 }
 
-export function clearCancelledZeroPairs(tiles: Tile[]): {
+export function clearCancelledZeroPairs(
+  tiles: Tile[],
+  lang: AppLanguage = 'en'
+): {
   remainingTiles: Tile[];
   clearedCount: number;
   activeExpression: string;
@@ -737,7 +750,11 @@ export function clearCancelledZeroPairs(tiles: Tile[]): {
     activeExpression,
     explanation:
       clearedCount > 0
-        ? `Cleared ${clearedCount} faded zero-pair tile(s) from the workspace. Active expression remains ${activeExpression}.`
+        ? lang === 'id'
+          ? `Membersihkan ${clearedCount} ubin pasangan nol samar dari workspace. Ekspresi aktif tetap ${activeExpression}.`
+          : `Cleared ${clearedCount} faded zero-pair tile(s) from the workspace. Active expression remains ${activeExpression}.`
+        : lang === 'id'
+        ? 'Tidak ada ubin samar yang perlu dibersihkan.'
         : 'There are no faded tiles to clear.',
   };
 }
@@ -810,30 +827,35 @@ export interface LikeTermValidationResult {
   reason: string;
 }
 
-export function getTermLabel(type: TileType): string {
-  if (type === 'x2') return 'x² (quadratic x-term)';
-  if (type === 'xy') return 'xy (cross-variable term)';
-  if (type === 'y2') return 'y² (quadratic y-term)';
-  if (type === 'x') return 'x (linear x-term)';
-  if (type === 'y') return 'y (linear y-term)';
-  return '1 (constant)';
+export function getTermLabel(type: TileType, lang: AppLanguage = 'en'): string {
+  return getTermLabelLocalized(type, lang);
 }
 
-export function canCombineLikeTerms(tiles: Tile[]): LikeTermValidationResult {
+export function canCombineLikeTerms(
+  tiles: Tile[],
+  lang: AppLanguage = 'en'
+): LikeTermValidationResult {
   const active = getActiveTiles(tiles);
   if (active.length === 0) {
     return {
       valid: false,
-      reason: 'Select or place active tiles first before combining.',
+      reason:
+        lang === 'id'
+          ? 'Pilih atau taruh ubin aktif terlebih dahulu sebelum menggabungkan.'
+          : 'Select or place active tiles first before combining.',
     };
   }
 
   const distinctTypes = Array.from(new Set(active.map((t) => t.type)));
   if (distinctTypes.length > 1) {
-    const typeNames = distinctTypes.map(getTermLabel).join(' and ');
+    const joiner = lang === 'id' ? ' dan ' : ' and ';
+    const typeNames = distinctTypes.map((t) => getTermLabel(t, lang)).join(joiner);
     return {
       valid: false,
-      reason: `Cannot combine as like terms! ${typeNames} represent unlike terms. Only tiles with the exact same term type can be combined.`,
+      reason:
+        lang === 'id'
+          ? `Tidak dapat digabung sebagai suku sejenis! ${typeNames} merupakan suku yang berbeda. Hanya ubin dengan jenis suku yang sama persis yang dapat digabungkan.`
+          : `Cannot combine as like terms! ${typeNames} represent unlike terms. Only tiles with the exact same term type can be combined.`,
     };
   }
 
@@ -857,9 +879,16 @@ export function canCombineLikeTerms(tiles: Tile[]): LikeTermValidationResult {
     valid: true,
     termType: onlyType,
     resultExpression: resultExpr,
-    reason: `Correct! All selected active tiles are like terms (${getTermLabel(
-      onlyType
-    )}), combining to ${resultExpr}.`,
+    reason:
+      lang === 'id'
+        ? `Benar! Semua ubin aktif terpilih adalah suku sejenis (${getTermLabel(
+            onlyType,
+            lang
+          )}), bergabung menjadi ${resultExpr}.`
+        : `Correct! All selected active tiles are like terms (${getTermLabel(
+            onlyType,
+            lang
+          )}), combining to ${resultExpr}.`,
   };
 }
 
@@ -925,13 +954,17 @@ export function groupTilesByTerm(tiles: Tile[], workspaceWidth = 620): Tile[] {
   return [...grouped, ...cancelledTiles];
 }
 
-export function explainWorkspace(tiles: Tile[]): string {
+export function explainWorkspace(tiles: Tile[], lang: AppLanguage = 'en'): string {
   const { activeCount, cancelledCount } = countTileStatuses(tiles);
   if (activeCount === 0) {
     if (cancelledCount > 0) {
-      return `All ${cancelledCount} tile(s) on the board are cancelled (faded) zero pairs, so the active expression equals 0.`;
+      return lang === 'id'
+        ? `Seluruh ${cancelledCount} ubin di papan merupakan pasangan nol yang ditiadakan (samar), sehingga ekspresi aktif bernilai 0.`
+        : `All ${cancelledCount} tile(s) on the board are cancelled (faded) zero pairs, so the active expression equals 0.`;
     }
-    return 'The workspace is empty (value 0). Pick tiles from the Tile Palette to build an algebraic expression.';
+    return lang === 'id'
+      ? 'Workspace kosong (nilai 0). Pilih ubin dari Palet Ubin untuk menyusun ekspresi aljabar.'
+      : 'The workspace is empty (value 0). Pick tiles from the Tile Palette to build an algebraic expression.';
   }
 
   const summary = summarizeTiles(tiles);
@@ -940,6 +973,40 @@ export function explainWorkspace(tiles: Tile[]): string {
   const pairs = findZeroPairs(tiles);
 
   const details: string[] = [];
+  if (lang === 'id') {
+    if (summary.posX2 + summary.negX2 > 0) {
+      details.push(`suku x²: ${summary.posX2} positif, ${summary.negX2} negatif (bersih ${summary.x2}x²)`);
+    }
+    if (summary.posXY + summary.negXY > 0) {
+      details.push(`suku xy: ${summary.posXY} positif, ${summary.negXY} negatif (bersih ${summary.xy}xy)`);
+    }
+    if (summary.posY2 + summary.negY2 > 0) {
+      details.push(`suku y²: ${summary.posY2} positif, ${summary.negY2} negatif (bersih ${summary.y2}y²)`);
+    }
+    if (summary.posX + summary.negX > 0) {
+      details.push(`suku x: ${summary.posX} positif, ${summary.negX} negatif (bersih ${summary.x}x)`);
+    }
+    if (summary.posY + summary.negY > 0) {
+      details.push(`suku y: ${summary.posY} positif, ${summary.negY} negatif (bersih ${summary.y}y)`);
+    }
+    if (summary.posOne + summary.negOne > 0) {
+      details.push(`Konstanta: ${summary.posOne} positif (+1), ${summary.negOne} negatif (−1) (bersih ${summary.constant})`);
+    }
+
+    let pairNote = '';
+    if (pairs.length > 0) {
+      pairNote = ` Ditemukan ${pairs.length} pasangan nol aktif yang dapat saling meniadakan.`;
+    }
+    if (cancelledCount > 0) {
+      pairNote += ` (${cancelledCount} ubin pasangan nol samar tidak lagi dihitung.)`;
+    }
+
+    if (raw !== simplified) {
+      return `Ubin aktif merepresentasikan ${raw}. Setelah menggabungkan suku sejenis dan pasangan nol, bentuk sederhananya adalah ${simplified}. (${details.join('; ')}.${pairNote})`;
+    }
+    return `Ubin aktif merepresentasikan ${simplified}. (${details.join('; ')}.${pairNote})`;
+  }
+
   if (summary.posX2 + summary.negX2 > 0) {
     details.push(`x² term: ${summary.posX2} positive, ${summary.negX2} negative (net ${summary.x2}x²)`);
   }
@@ -976,11 +1043,14 @@ export function explainWorkspace(tiles: Tile[]): string {
 
 export function explainSubtractionAsOpposite(
   termType: TileType,
-  count: number
+  count: number,
+  lang: AppLanguage = 'en'
 ): string {
   const symbol = getTermSymbol(termType);
   const qty = count === 1 && termType !== '1' ? symbol : `${count}${termType === '1' ? '' : symbol}`;
-  return `Subtracting ${qty} is equivalent to adding its opposite: ${count} × −${symbol} tile(s).`;
+  return lang === 'id'
+    ? `Mengurangi ${qty} sama dengan menambahkan lawannya: ${count} × ubin −${symbol}.`
+    : `Subtracting ${qty} is equivalent to adding its opposite: ${count} × −${symbol} tile(s).`;
 }
 
 export function areExpressionsEquivalent(
@@ -993,7 +1063,8 @@ export function areExpressionsEquivalent(
     xy?: number;
     y?: number;
   },
-  requireNoZeroPairs = false
+  requireNoZeroPairs = false,
+  lang: AppLanguage = 'en'
 ): { valid: boolean; reason: string } {
   const summary = summarizeTiles(tiles);
   const zeroPairs = findZeroPairs(tiles);
@@ -1007,25 +1078,33 @@ export function areExpressionsEquivalent(
     summary.y === (target.y ?? 0);
 
   if (!algebraMatches) {
+    const curExpr = formatSummaryToExpression(summary);
+    const tgtExpr = formatSummaryToExpression(target);
     return {
       valid: false,
-      reason: `Current expression is ${formatSummaryToExpression(
-        summary
-      )}, while the target is ${formatSummaryToExpression(target)}. Check the tile count and signs for each term.`,
+      reason:
+        lang === 'id'
+          ? `Ekspresi saat ini ${curExpr}, sedangkan targetnya ${tgtExpr}. Periksa kembali jumlah ubin dan tandanya untuk setiap suku.`
+          : `Current expression is ${curExpr}, while the target is ${tgtExpr}. Check the tile count and signs for each term.`,
     };
   }
 
   if (requireNoZeroPairs && zeroPairs.length > 0) {
+    const tgtExpr = formatSummaryToExpression(target);
     return {
       valid: false,
-      reason: `The expression value is equivalent (${formatSummaryToExpression(
-        target
-      )}), but there are still ${zeroPairs.length} uncancelled zero pair(s). Click "Match Zero Pairs" to simplify.`,
+      reason:
+        lang === 'id'
+          ? `Nilai ekspresi sudah setara (${tgtExpr}), tetapi masih ada ${zeroPairs.length} pasangan nol yang belum disederhanakan. Klik "Pasangkan Pasangan Nol" untuk menyederhanakan.`
+          : `The expression value is equivalent (${tgtExpr}), but there are still ${zeroPairs.length} uncancelled zero pair(s). Click "Match Zero Pairs" to simplify.`,
     };
   }
 
   return {
     valid: true,
-    reason: `Spot on! Your tiles accurately represent ${formatSummaryToExpression(target)}.`,
+    reason:
+      lang === 'id'
+        ? `Tepat! Ubin kamu sudah merepresentasikan ${formatSummaryToExpression(target)}.`
+        : `Spot on! Your tiles accurately represent ${formatSummaryToExpression(target)}.`,
   };
 }

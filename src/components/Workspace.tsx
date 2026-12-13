@@ -49,6 +49,7 @@ import {
   stackZeroPair,
   ungroupTiles,
 } from '../engine/SnapStackEngine';
+import { useLanguage } from '../i18n/LanguageContext';
 import { WorkspaceTileItem, getTileDimensions, getTileLabel } from './Tile';
 import { ActivePaletteDrag } from './TilePalette';
 
@@ -141,6 +142,7 @@ export const Workspace: React.FC<WorkspaceProps> = ({
   activeGroupId: controlledActiveGroupId,
   onActiveGroupIdChange,
 }) => {
+  const { lang, t } = useLanguage();
   const internalBoardRef = useRef<HTMLDivElement | null>(null);
   const boardRef = externalBoardRef || internalBoardRef;
   const stageRef = useRef<HTMLDivElement | null>(null);
@@ -265,9 +267,10 @@ export const Workspace: React.FC<WorkspaceProps> = ({
         tiles,
         selectedIds,
         isDraggingTile ? null : hoveredTileId,
-        zeroPairStacks
+        zeroPairStacks,
+        lang
       ),
-    [tiles, selectedIds, isDraggingTile, hoveredTileId, zeroPairStacks]
+    [tiles, selectedIds, isDraggingTile, hoveredTileId, zeroPairStacks, lang]
   );
   const inspectedTileIds = useMemo(
     () => new Set(zeroPairInspection?.tileIds || []),
@@ -380,7 +383,7 @@ export const Workspace: React.FC<WorkspaceProps> = ({
         setMovingGroupId(null);
         onFeedback?.({
           tone: 'info',
-          text: `Moved group ${targetGroup.label} (${targetGroup.count} tiles).`,
+          text: t.feedback.movedGroup(targetGroup.label, targetGroup.count),
         });
         return;
       }
@@ -420,7 +423,7 @@ export const Workspace: React.FC<WorkspaceProps> = ({
   };
 
   const handleSelectTile = (id: string, multi: boolean) => {
-    const tapped = tiles.find((t) => t.id === id);
+    const tapped = tiles.find((tTile) => tTile.id === id);
     if (!tapped) return;
 
     // Allow inspecting cancelled tiles in single selection while keeping them non-draggable
@@ -479,7 +482,7 @@ export const Workspace: React.FC<WorkspaceProps> = ({
   };
 
   const applyLiveDelta = (baseTiles: Tile[], movingId: string, dx: number, dy: number) => {
-    const movingTile = baseTiles.find((t) => t.id === movingId);
+    const movingTile = baseTiles.find((tTile) => tTile.id === movingId);
     if (!movingTile) return { nextTiles: baseTiles, movingIds: [] as string[], box: null };
 
     const { width: boardW, height: boardH } = getBoardSize();
@@ -497,11 +500,11 @@ export const Workspace: React.FC<WorkspaceProps> = ({
     }
 
     const groupMembers = movingTile.groupId
-      ? baseTiles.filter((t) => t.groupId === movingTile.groupId)
+      ? baseTiles.filter((tTile) => tTile.groupId === movingTile.groupId)
       : [];
     if (movingTile.groupId && groupMembers.length >= 2) {
       const nextTiles = moveGroupByDelta(baseTiles, movingTile.groupId, dx, dy, boardW, boardH);
-      const movedMembers = nextTiles.filter((t) => t.groupId === movingTile.groupId);
+      const movedMembers = nextTiles.filter((tTile) => tTile.groupId === movingTile.groupId);
       const minX = Math.min(...movedMembers.map((m) => m.position.x));
       const minY = Math.min(...movedMembers.map((m) => m.position.y));
       const maxX = Math.max(
@@ -524,8 +527,8 @@ export const Workspace: React.FC<WorkspaceProps> = ({
       nextX = Math.round(nextX / 12) * 12;
       nextY = Math.round(nextY / 12) * 12;
     }
-    const nextTiles = baseTiles.map((t) =>
-      t.id === movingId ? { ...t, position: { x: nextX, y: nextY } } : t
+    const nextTiles = baseTiles.map((tTile) =>
+      tTile.id === movingId ? { ...tTile, position: { x: nextX, y: nextY } } : tTile
     );
     return {
       nextTiles,
@@ -536,7 +539,7 @@ export const Workspace: React.FC<WorkspaceProps> = ({
 
   const handleDragDelta = (id: string, dx: number, dy: number) => {
     const baseTiles = preDragTilesRef.current || tiles;
-    const movingTile = baseTiles.find((t) => t.id === id);
+    const movingTile = baseTiles.find((tTile) => tTile.id === id);
     if (!movingTile) return;
 
     const { nextTiles, movingIds, box } = applyLiveDelta(baseTiles, id, dx, dy);
@@ -565,7 +568,7 @@ export const Workspace: React.FC<WorkspaceProps> = ({
     if (!wasMoved) return;
 
     const baseTiles = snapshotBefore || tiles;
-    const movingTile = baseTiles.find((t) => t.id === id);
+    const movingTile = baseTiles.find((tTile) => tTile.id === id);
     if (!movingTile) return;
 
     const { width: boardW, height: boardH } = getBoardSize();
@@ -584,7 +587,14 @@ export const Workspace: React.FC<WorkspaceProps> = ({
       if (hit) {
         if (hit.kind === 'zeropair') {
           if (movingIds.length === 1 && !hit.targetTile.groupId) {
-            const stacked = stackZeroPair(movedTiles, movingTile.id, hit.targetTile.id, boardW, boardH);
+            const stacked = stackZeroPair(
+              movedTiles,
+              movingTile.id,
+              hit.targetTile.id,
+              boardW,
+              boardH,
+              lang
+            );
             if (stacked.valid) {
               setSelectedIds([]);
               setActiveGroupId(null);
@@ -595,14 +605,15 @@ export const Workspace: React.FC<WorkspaceProps> = ({
           } else {
             const targetGroupIds = hit.targetTile.groupId
               ? movedTiles
-                  .filter((t) => isTileActive(t) && t.groupId === hit.targetTile.groupId)
-                  .map((t) => t.id)
+                  .filter((tTile) => isTileActive(tTile) && tTile.groupId === hit.targetTile.groupId)
+                  .map((tTile) => tTile.id)
               : [hit.targetTile.id];
             const targetTileIds = Array.from(new Set([...movingIds, ...targetGroupIds]));
             const res = eliminateZeroPairs(baseTiles, {
               boardWidth: boardW,
               boardHeight: boardH,
               targetTileIds,
+              lang,
             });
             if (res.removedCount > 0) {
               setSelectedIds([]);
@@ -632,7 +643,7 @@ export const Workspace: React.FC<WorkspaceProps> = ({
             onLikeTermsCombined?.();
             onFeedback?.({
               tone: 'success',
-              text: `${snapped.count} like tiles snapped together to form group ${snapped.label}.`,
+              text: t.feedback.snappedTiles(snapped.count, snapped.label),
             });
             return;
           }
@@ -654,19 +665,20 @@ export const Workspace: React.FC<WorkspaceProps> = ({
                   boardW,
                   boardH
                 )
-              : baseTiles.map((t) =>
-                  t.id === movingTile.id
-                    ? { ...t, groupId: null, position: { x: safeX, y: box.y } }
-                    : t
+              : baseTiles.map((tTile) =>
+                  tTile.id === movingTile.id
+                    ? { ...tTile, groupId: null, position: { x: safeX, y: box.y } }
+                    : tTile
                 );
 
           commitChange(snapshotBefore, sepTiles);
           onMisconceptionGuided?.();
           onFeedback?.({
             tone: 'warning',
-            text: `Unlike terms cannot be grouped! ${getTermLabel(
-              movingTile.type
-            )} and ${getTermLabel(hit.targetTile.type)} are different term types.`,
+            text: t.feedback.unlikeMismatch(
+              getTermLabel(movingTile.type, lang),
+              getTermLabel(hit.targetTile.type, lang)
+            ),
           });
           return;
         }
@@ -679,7 +691,7 @@ export const Workspace: React.FC<WorkspaceProps> = ({
       if (grp) {
         onFeedback?.({
           tone: 'info',
-          text: `Moved group ${grp.label} (${grp.count} tiles) together.`,
+          text: t.feedback.movedGroup(grp.label, grp.count),
         });
       }
     }
@@ -774,11 +786,12 @@ export const Workspace: React.FC<WorkspaceProps> = ({
     onFeedback?.({
       tone: 'info',
       text: grp
-        ? `Group ${grp.label} was ungrouped back into ${res.count} separate ${getTileLabel(
-            grp.type,
-            grp.sign
-          )} tiles.`
-        : 'Group separated into individual tiles.',
+        ? t.feedback.ungroupedBack(
+            grp.label,
+            res.count,
+            getTileLabel(grp.type, grp.sign)
+          )
+        : t.feedback.ungroupedSimple,
     });
   };
 
@@ -789,13 +802,13 @@ export const Workspace: React.FC<WorkspaceProps> = ({
     onLikeTermsCombined?.();
     onFeedback?.({
       tone: 'success',
-      text: `Added 1 like tile. Group now contains ${res.count} tiles (${res.label}).`,
+      text: t.feedback.addedLikeTileToGroup(res.count, res.label),
     });
   };
 
   const handleConfirmDeleteGroup = (groupId: string) => {
     const grp = groups.find((g) => g.groupId === groupId);
-    const remaining = tiles.filter((t) => t.groupId !== groupId);
+    const remaining = tiles.filter((tTile) => tTile.groupId !== groupId);
     setActiveGroupId(null);
     setMovingGroupId(null);
     setConfirmDeleteGroupId(null);
@@ -804,14 +817,14 @@ export const Workspace: React.FC<WorkspaceProps> = ({
     onFeedback?.({
       tone: 'info',
       text: grp
-        ? `Removed group ${grp.label} (${grp.count} tiles) from workspace.`
-        : 'Group removed.',
+        ? t.feedback.removedGroup(grp.label, grp.count)
+        : t.feedback.removedGroupSimple,
     });
   };
 
   // Zero Pair Stack Actions
   const handleEliminateStack = (zeroPairId: string) => {
-    const res = eliminateZeroPairStack(tiles, zeroPairId);
+    const res = eliminateZeroPairStack(tiles, zeroPairId, lang);
     if (res.removedCount > 0) {
       setSelectedIds([]);
       setActiveGroupId(null);
@@ -828,6 +841,7 @@ export const Workspace: React.FC<WorkspaceProps> = ({
       boardWidth: width,
       boardHeight: height,
       targetTileIds: tileIds,
+      lang,
     });
     if (res.removedCount > 0) {
       setSelectedIds([]);
@@ -842,7 +856,7 @@ export const Workspace: React.FC<WorkspaceProps> = ({
 
   const handleSeparateStack = (zeroPairId: string) => {
     const { width, height } = getBoardSize();
-    const res = separateZeroPair(tiles, zeroPairId, width, height);
+    const res = separateZeroPair(tiles, zeroPairId, width, height, lang);
     setSelectedIds([]);
     setActiveGroupId(null);
     setHoveredTileId(null);
@@ -853,18 +867,25 @@ export const Workspace: React.FC<WorkspaceProps> = ({
   // Toolbar Actions
   const handleGroupLikeTerms = () => {
     if (selectedIds.length >= 2) {
-      const chosen = tiles.filter((t) => selectedIds.includes(t.id) && isTileActive(t));
-      const validation = canCombineLikeTerms(chosen);
+      const chosen = tiles.filter((tTile) => selectedIds.includes(tTile.id) && isTileActive(tTile));
+      const validation = canCombineLikeTerms(chosen, lang);
       if (!validation.valid) {
         onMisconceptionGuided?.();
         onFeedback?.({ tone: 'warning', text: validation.reason });
         return;
       }
-      const sameSign = chosen.every((t) => t.sign === chosen[0].sign);
+      const sameSign = chosen.every((tTile) => tTile.sign === chosen[0].sign);
       if (!sameSign) {
         if (chosen.length === 2) {
           const { width, height } = getBoardSize();
-          const stacked = stackZeroPair(tiles, chosen[0].id, chosen[1].id, width, height);
+          const stacked = stackZeroPair(
+            tiles,
+            chosen[0].id,
+            chosen[1].id,
+            width,
+            height,
+            lang
+          );
           if (stacked.valid) {
             setSelectedIds([]);
             onChangeTiles(stacked.tiles, true);
@@ -874,7 +895,7 @@ export const Workspace: React.FC<WorkspaceProps> = ({
         }
         onFeedback?.({
           tone: 'info',
-          text: 'Selected tiles have opposite signs (+ and −). Use "Match Zero Pairs" to simplify zero pairs.',
+          text: t.feedback.oppositeSignsSelected,
         });
         return;
       }
@@ -889,7 +910,7 @@ export const Workspace: React.FC<WorkspaceProps> = ({
       onLikeTermsCombined?.();
       onFeedback?.({
         tone: 'success',
-        text: `Grouped ${chosen.length} tiles into ${snapped.label}.`,
+        text: t.feedback.groupedSelected(chosen.length, snapped.label),
       });
       return;
     }
@@ -903,15 +924,15 @@ export const Workspace: React.FC<WorkspaceProps> = ({
       tone: 'success',
       text:
         tiles.length === 0
-          ? 'Workspace is currently empty.'
-          : `Tiles grouped by like terms (${simplifiedExpr}). Unlike terms stay separate.`,
+          ? t.feedback.emptyWorkspace
+          : t.feedback.groupedAll(simplifiedExpr),
     });
   };
 
   const handleCombineSelectedOrAll = () => {
     const targetTiles =
-      selectedIds.length > 0 ? tiles.filter((t) => selectedIds.includes(t.id)) : tiles;
-    const result = canCombineLikeTerms(targetTiles);
+      selectedIds.length > 0 ? tiles.filter((tTile) => selectedIds.includes(tTile.id)) : tiles;
+    const result = canCombineLikeTerms(targetTiles, lang);
     if (!result.valid) {
       onMisconceptionGuided?.();
       onFeedback?.({ tone: 'warning', text: result.reason });
@@ -927,7 +948,11 @@ export const Workspace: React.FC<WorkspaceProps> = ({
 
   const handleZeroPairs = () => {
     const { width, height } = getBoardSize();
-    const res = eliminateZeroPairs(tiles, { boardWidth: width, boardHeight: height });
+    const res = eliminateZeroPairs(tiles, {
+      boardWidth: width,
+      boardHeight: height,
+      lang,
+    });
     if (res.removedCount === 0) {
       onFeedback?.({ tone: 'warning', text: res.explanation });
       return;
@@ -942,7 +967,7 @@ export const Workspace: React.FC<WorkspaceProps> = ({
   };
 
   const handleClearCancelled = () => {
-    const res = clearCancelledZeroPairs(tiles);
+    const res = clearCancelledZeroPairs(tiles, lang);
     if (res.clearedCount === 0) return;
     setSelectedIds([]);
     setActiveGroupId(null);
@@ -952,15 +977,16 @@ export const Workspace: React.FC<WorkspaceProps> = ({
 
   const handleDeleteSelected = () => {
     if (selectedIds.length === 0) return;
+    const removedCount = selectedIds.length;
     onChangeTiles(
-      tiles.filter((t) => !selectedIds.includes(t.id)),
+      tiles.filter((tTile) => !selectedIds.includes(tTile.id)),
       true
     );
     setSelectedIds([]);
     setActiveGroupId(null);
     onFeedback?.({
       tone: 'info',
-      text: `Removed ${selectedIds.length} selected tile(s) from the board.`,
+      text: t.feedback.removedTiles(removedCount),
     });
   };
 
@@ -971,14 +997,20 @@ export const Workspace: React.FC<WorkspaceProps> = ({
     setConfirmDeleteGroupId(null);
     onChangeTiles([], true);
     setConfirmResetOpen(false);
-    onFeedback?.({ tone: 'info', text: 'Workspace has been cleared.' });
+    onFeedback?.({ tone: 'info', text: t.feedback.workspaceCleared });
   };
 
   const boardSize = getBoardSize();
   const isViewTransformed = zoom !== 1 || panOffset.x !== 0 || panOffset.y !== 0;
 
   return (
-    <div className={labMode ? 'contents lg:flex lg:h-full lg:min-h-0 lg:flex-col lg:gap-2.5' : 'flex flex-col gap-3'}>
+    <div
+      className={
+        labMode
+          ? 'contents lg:flex lg:h-full lg:min-h-0 lg:flex-col lg:gap-2.5'
+          : 'flex flex-col gap-3'
+      }
+    >
       {/* Main Manipulation Stage */}
       <div
         ref={boardRef}
@@ -986,7 +1018,13 @@ export const Workspace: React.FC<WorkspaceProps> = ({
         onPointerDown={handleBoardPointerDown}
         onClick={handleBoardClick}
         style={{
-          minHeight: `${labMode ? (typeof window !== 'undefined' && window.innerWidth < 1024 ? 270 : 340) : requiredBoardHeight}px`,
+          minHeight: `${
+            labMode
+              ? typeof window !== 'undefined' && window.innerWidth < 1024
+                ? 270
+                : 340
+              : requiredBoardHeight
+          }px`,
           backgroundImage: snapToGrid
             ? 'radial-gradient(#D8D1EE 1px, transparent 1px)'
             : 'none',
@@ -1016,8 +1054,8 @@ export const Workspace: React.FC<WorkspaceProps> = ({
             type="button"
             onClick={() => setZoom(zoom - 0.15)}
             disabled={zoom <= 0.65}
-            aria-label="Zoom out canvas"
-            title="Zoom out"
+            aria-label={t.workspace.zoomOut}
+            title={t.workspace.zoomOut}
             className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-slate-700 hover:bg-[#F7F5FC] disabled:opacity-35"
           >
             <ZoomOut className="h-3.5 w-3.5" />
@@ -1025,8 +1063,8 @@ export const Workspace: React.FC<WorkspaceProps> = ({
           <button
             type="button"
             onClick={() => setZoom(1)}
-            aria-label="Reset zoom to 100%"
-            title="Reset zoom (100%)"
+            aria-label={t.workspace.resetZoom}
+            title={t.workspace.resetZoom}
             className="rounded-lg px-1.5 py-1 font-mono text-[11px] font-bold text-[#39286F] hover:bg-[#F7F5FC] tabular-nums"
           >
             {Math.round(zoom * 100)}%
@@ -1035,8 +1073,8 @@ export const Workspace: React.FC<WorkspaceProps> = ({
             type="button"
             onClick={() => setZoom(zoom + 0.15)}
             disabled={zoom >= 1.5}
-            aria-label="Zoom in canvas"
-            title="Zoom in"
+            aria-label={t.workspace.zoomIn}
+            title={t.workspace.zoomIn}
             className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-slate-700 hover:bg-[#F7F5FC] disabled:opacity-35"
           >
             <ZoomIn className="h-3.5 w-3.5" />
@@ -1046,16 +1084,16 @@ export const Workspace: React.FC<WorkspaceProps> = ({
             type="button"
             onClick={() => setPanMode((v) => !v)}
             aria-pressed={panMode}
-            aria-label="Toggle canvas pan mode"
-            title="Pan canvas"
-            className={`inline-flex h-7 items-center gap-1 rounded-lg px-2 text-[11px] font-semibold transition-colors ${
+            aria-label={t.workspace.panToggleAria}
+            title={t.workspace.pan}
+            className={`inline-flex h-7 items-center gap-1 rounded-lg px-2 text-[11px] font-semibold transition-colors whitespace-nowrap ${
               panMode
                 ? 'bg-[#5943A8] text-white'
                 : 'text-slate-700 hover:bg-[#F7F5FC]'
             }`}
           >
             <Hand className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">Pan</span>
+            <span className="hidden sm:inline">{t.workspace.pan}</span>
           </button>
           {isViewTransformed && (
             <button
@@ -1065,12 +1103,12 @@ export const Workspace: React.FC<WorkspaceProps> = ({
                 setPanOffset({ x: 0, y: 0 });
                 setPanMode(false);
               }}
-              aria-label="Reset canvas view"
-              title="Reset view"
-              className="inline-flex h-7 items-center gap-1 rounded-lg bg-[#F7F5FC] px-2 text-[11px] font-semibold text-[#5943A8] hover:bg-[#EAE3F9]"
+              aria-label={t.workspace.resetViewAria}
+              title={t.workspace.resetView}
+              className="inline-flex h-7 items-center gap-1 rounded-lg bg-[#F7F5FC] px-2 text-[11px] font-semibold text-[#5943A8] hover:bg-[#EAE3F9] whitespace-nowrap"
             >
               <Maximize2 className="h-3 w-3" />
-              <span className="hidden sm:inline">Reset View</span>
+              <span className="hidden sm:inline">{t.workspace.resetView}</span>
             </button>
           )}
         </div>
@@ -1078,22 +1116,16 @@ export const Workspace: React.FC<WorkspaceProps> = ({
         {/* Empty State */}
         {tiles.length === 0 && (
           <div className="pointer-events-none flex h-[250px] sm:h-[330px] lg:h-full flex-col items-center justify-center px-6 text-center">
-            <p className="text-sm font-bold text-[#39286F]">
-              Algebra Tiles Manipulation Canvas
-            </p>
-            <p className="mt-1 max-w-md text-xs text-slate-500">
-              Drag x-family or y-family tiles here, or tap + to add. Bring like tiles together to snap into a group, or stack + and − to create a Zero Pair.
-            </p>
+            <p className="text-sm font-bold text-[#39286F]">{t.workspace.emptyTitle}</p>
+            <p className="mt-1 max-w-md text-xs text-slate-500">{t.workspace.emptyBody}</p>
           </div>
         )}
 
         {/* Moving-group / Pan prompt banner */}
         {(movingGroupId || panMode) && (
           <div className="pointer-events-none absolute inset-x-3 top-2.5 z-30 flex justify-center sm:justify-start">
-            <span className="rounded-full bg-[#39286F] px-3 py-1 text-[11px] font-semibold text-white shadow-xs">
-              {panMode
-                ? 'Pan Mode active — drag canvas background to move view'
-                : 'Tap target position on canvas or drag the group directly'}
+            <span className="rounded-lg bg-[#39286F] px-3 py-1 text-[11px] font-semibold text-white shadow-xs">
+              {panMode ? t.workspace.panBanner : t.workspace.moveGroupBanner}
             </span>
           </div>
         )}
@@ -1146,79 +1178,82 @@ export const Workspace: React.FC<WorkspaceProps> = ({
                     top: `${Math.max(4, grp.y - 28)}px`,
                     touchAction: 'none',
                   }}
-                  className={`absolute z-20 inline-flex cursor-grab active:cursor-grabbing items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] font-bold shadow-xs transition-colors ${
+                  className={`absolute z-20 inline-flex cursor-grab active:cursor-grabbing items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] font-bold shadow-xs transition-colors whitespace-nowrap ${
                     isSelected
                       ? 'bg-[#39286F] text-white ring-2 ring-[#5943A8]/40'
                       : 'bg-[#5943A8] text-white hover:bg-[#39286F]'
                   }`}
-                  aria-label={`Group ${grp.label} (${grp.count} tiles). Tap for menu or drag to move`}
+                  aria-label={t.workspace.groupBadgeAria(grp.label, grp.count)}
                 >
                   <span className="font-math">{grp.label}</span>
-                  <span className="opacity-85">· {grp.count} tiles</span>
+                  <span className="opacity-85">
+                    · {grp.count} {t.workspace.tilesWord}
+                  </span>
                 </button>
               </React.Fragment>
             );
           })}
 
-          {/* Contextual Zero Pair / Cancelled Inspection Overlay (at most ONE label, never persistent when idle) */}
-          {zeroPairInspection && (() => {
-            const box = zeroPairInspection.box;
-            const isCancelledInspection = zeroPairInspection.kind === 'cancelled';
-            const labelW = isCancelledInspection ? 114 : 110;
-            const zoomBarWidth =
-              boardSize.width < 640
-                ? isViewTransformed
-                  ? 186
-                  : 152
-                : isViewTransformed
-                ? 268
-                : 210;
-            const wouldOverlapZoomControls =
-              box.y - 26 < 46 && box.x + labelW > boardSize.width - zoomBarWidth - 10;
-            const placeBelow = box.y < 30 || wouldOverlapZoomControls;
-            const labelTop = placeBelow
-              ? Math.min(Math.max(8, boardSize.height - 26), box.y + box.height + 6)
-              : box.y - 26;
-            const labelLeft = Math.max(
-              8,
-              Math.min(Math.max(8, boardSize.width - labelW - 8), box.x - 2)
-            );
+          {/* Contextual Zero Pair / Cancelled Inspection Overlay */}
+          {zeroPairInspection &&
+            (() => {
+              const box = zeroPairInspection.box;
+              const isCancelledInspection = zeroPairInspection.kind === 'cancelled';
+              const labelW = lang === 'id' ? 138 : isCancelledInspection ? 114 : 110;
+              const zoomBarWidth =
+                boardSize.width < 640
+                  ? isViewTransformed
+                    ? 186
+                    : 152
+                  : isViewTransformed
+                  ? 268
+                  : 210;
+              const wouldOverlapZoomControls =
+                box.y - 26 < 46 && box.x + labelW > boardSize.width - zoomBarWidth - 10;
+              const placeBelow = box.y < 30 || wouldOverlapZoomControls;
+              const labelTop = placeBelow
+                ? Math.min(Math.max(8, boardSize.height - 26), box.y + box.height + 6)
+                : box.y - 26;
+              const labelLeft = Math.max(
+                8,
+                Math.min(Math.max(8, boardSize.width - labelW - 8), box.x - 2)
+              );
 
-            return (
-              <>
-                <div
-                  data-zero-pair-stack={zeroPairInspection.zeroPairId || 'inspected'}
-                  style={{
-                    left: `${box.x - 5}px`,
-                    top: `${box.y - 5}px`,
-                    width: `${box.width + 10}px`,
-                    height: `${box.height + 10}px`,
-                  }}
-                  className={`pointer-events-none absolute z-[8] rounded-xl border-2 border-dashed transition-colors ${
-                    isCancelledInspection
-                      ? 'border-slate-400/80 bg-slate-100/45'
-                      : 'border-[#EF8748] bg-[#FFF8F2]/60'
-                  }`}
-                />
-                <div
-                  data-testid={
-                    isCancelledInspection
-                      ? 'contextual-cancelled-label'
-                      : 'contextual-zero-pair-label'
-                  }
-                  style={{
-                    left: `${labelLeft}px`,
-                    top: `${labelTop}px`,
-                  }}
-                  className={`pointer-events-none absolute z-25 rounded-md px-2 py-0.5 text-[10px] font-bold text-white shadow-xs whitespace-nowrap ${
-                    isCancelledInspection ? 'bg-slate-700' : 'bg-[#EF8748]'
-                  }`}
-                >
-                  {zeroPairInspection.label}
-                </div>
-              </>
-            );
-          })()}
+              return (
+                <>
+                  <div
+                    data-zero-pair-stack={zeroPairInspection.zeroPairId || 'inspected'}
+                    style={{
+                      left: `${box.x - 5}px`,
+                      top: `${box.y - 5}px`,
+                      width: `${box.width + 10}px`,
+                      height: `${box.height + 10}px`,
+                    }}
+                    className={`pointer-events-none absolute z-[8] rounded-xl border-2 border-dashed transition-colors ${
+                      isCancelledInspection
+                        ? 'border-slate-400/80 bg-slate-100/45'
+                        : 'border-[#EF8748] bg-[#FFF8F2]/60'
+                    }`}
+                  />
+                  <div
+                    data-testid={
+                      isCancelledInspection
+                        ? 'contextual-cancelled-label'
+                        : 'contextual-zero-pair-label'
+                    }
+                    style={{
+                      left: `${labelLeft}px`,
+                      top: `${labelTop}px`,
+                    }}
+                    className={`pointer-events-none absolute z-25 rounded-md px-2 py-0.5 text-[10px] font-bold text-white shadow-xs whitespace-nowrap ${
+                      isCancelledInspection ? 'bg-slate-700' : 'bg-[#EF8748]'
+                    }`}
+                  >
+                    {zeroPairInspection.label}
+                  </div>
+                </>
+              );
+            })()}
 
           {/* Individual Tile Objects */}
           {tiles.map((tile) => (
@@ -1246,18 +1281,18 @@ export const Workspace: React.FC<WorkspaceProps> = ({
         </div>
       </div>
 
-      {/* Contextual Zero Pair Actions (shown ONLY when a valid zero pair is selected, positioned outside canvas so tiles are never covered) */}
+      {/* Contextual Zero Pair Actions */}
       {zeroPairInspection?.mode === 'selected' && zeroPairInspection.kind === 'zero-pair' && (
         <div
           role="region"
           data-testid="zero-pair-action-menu"
-          aria-label="Selected zero pair actions"
+          aria-label={t.workspace.zeroPairMenuAria}
           className="order-2 lg:order-2 rounded-2xl border-2 border-[#EF8748]/45 bg-[#FFF8F3] px-3.5 py-2.5 shadow-xs"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
               <span className="rounded-lg bg-[#EF8748] px-2 py-0.5 text-xs font-bold text-white whitespace-nowrap">
-                Zero Pair (= 0)
+                {t.workspace.zeroPairBadge}
               </span>
               <span className="font-math text-xs font-bold text-[#8F3E10]">
                 {zeroPairInspection.termLabel}
@@ -1278,7 +1313,7 @@ export const Workspace: React.FC<WorkspaceProps> = ({
                   className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-[#EF8748] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#D96A27] whitespace-nowrap"
                 >
                   <Wand2 className="h-3.5 w-3.5 shrink-0" />
-                  Match Zero Pairs
+                  {t.workspace.matchZeroPairs}
                 </button>
               )}
 
@@ -1289,7 +1324,7 @@ export const Workspace: React.FC<WorkspaceProps> = ({
                   className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-[#E5E0F3] bg-white px-3 py-1.5 text-xs font-semibold text-[#39286F] hover:bg-[#F7F5FC] whitespace-nowrap"
                 >
                   <Scissors className="h-3.5 w-3.5 shrink-0" />
-                  Separate
+                  {t.workspace.separate}
                 </button>
               )}
 
@@ -1299,7 +1334,7 @@ export const Workspace: React.FC<WorkspaceProps> = ({
                   setSelectedIds([]);
                   setHoveredTileId(null);
                 }}
-                aria-label="Close zero pair menu"
+                aria-label={t.workspace.closeZeroPairMenuAria}
                 className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 hover:bg-white hover:text-[#39286F]"
               >
                 <X className="h-4 w-4" />
@@ -1309,12 +1344,12 @@ export const Workspace: React.FC<WorkspaceProps> = ({
         </div>
       )}
 
-      {/* Contextual Group Menu (appears right below canvas when a group is selected) */}
+      {/* Contextual Group Menu */}
       {activeGroup && (
         <div
           role="menu"
           data-testid="group-action-menu"
-          aria-label={`Group ${activeGroup.label} menu`}
+          aria-label={activeGroup.label}
           className="order-2 lg:order-2 rounded-2xl border-2 border-[#5943A8]/35 bg-[#F7F5FC] px-3.5 py-2.5 shadow-xs"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1323,7 +1358,10 @@ export const Workspace: React.FC<WorkspaceProps> = ({
                 {activeGroup.label}
               </span>
               <span className="text-xs font-bold text-[#39286F]">
-                Selected Group ({activeGroup.count} {getTileLabel(activeGroup.type, activeGroup.sign)} tiles)
+                {t.workspace.selectedGroupLabel(
+                  activeGroup.count,
+                  getTileLabel(activeGroup.type, activeGroup.sign)
+                )}
               </span>
             </div>
             <button
@@ -1333,7 +1371,7 @@ export const Workspace: React.FC<WorkspaceProps> = ({
                 setMovingGroupId(null);
                 setConfirmDeleteGroupId(null);
               }}
-              aria-label="Close group menu"
+              aria-label={t.workspace.closeGroupMenuAria}
               className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-slate-500 hover:bg-white hover:text-[#39286F]"
             >
               <X className="h-4 w-4" />
@@ -1343,7 +1381,7 @@ export const Workspace: React.FC<WorkspaceProps> = ({
           {confirmDeleteGroupId === activeGroup.groupId ? (
             <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#C94438]/30 bg-[#FFF2F0] px-3 py-2 text-xs text-[#8F241B]">
               <span>
-                Delete all {activeGroup.count} tiles in group {activeGroup.label}?
+                {t.workspace.deleteGroupPrompt(activeGroup.count, activeGroup.label)}
               </span>
               <div className="flex items-center gap-2">
                 <button
@@ -1351,14 +1389,14 @@ export const Workspace: React.FC<WorkspaceProps> = ({
                   onClick={() => setConfirmDeleteGroupId(null)}
                   className="rounded-lg border border-[#E5E0F3] bg-white px-3 py-1.5 font-semibold text-slate-700 hover:bg-slate-50"
                 >
-                  Cancel
+                  {t.banners.cancel}
                 </button>
                 <button
                   type="button"
                   onClick={() => handleConfirmDeleteGroup(activeGroup.groupId)}
                   className="rounded-lg bg-[#C94438] px-3 py-1.5 font-bold text-white hover:bg-[#9B2F25]"
                 >
-                  Yes, Delete
+                  {t.workspace.yesDelete}
                 </button>
               </div>
             </div>
@@ -1367,10 +1405,10 @@ export const Workspace: React.FC<WorkspaceProps> = ({
               <button
                 type="button"
                 onClick={() => handleUngroup(activeGroup.groupId)}
-                className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl border border-[#E5E0F3] bg-white px-3 py-2 text-xs font-semibold text-[#39286F] hover:border-[#5943A8]"
+                className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl border border-[#E5E0F3] bg-white px-3 py-2 text-xs font-semibold text-[#39286F] hover:border-[#5943A8] whitespace-nowrap"
               >
                 <Unlink className="h-3.5 w-3.5 text-[#5943A8]" />
-                Ungroup
+                {t.workspace.ungroup}
               </button>
 
               <button
@@ -1381,39 +1419,39 @@ export const Workspace: React.FC<WorkspaceProps> = ({
                   )
                 }
                 aria-pressed={movingGroupId === activeGroup.groupId}
-                className={`inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition-colors ${
+                className={`inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition-colors whitespace-nowrap ${
                   movingGroupId === activeGroup.groupId
                     ? 'border-[#5943A8] bg-[#5943A8] text-white'
                     : 'border-[#E5E0F3] bg-white text-[#39286F] hover:border-[#5943A8]'
                 }`}
               >
                 <Move className="h-3.5 w-3.5" />
-                Move Group
+                {t.workspace.moveGroup}
               </button>
 
               <button
                 type="button"
                 onClick={() => handleAddLikeTileToGroup(activeGroup.groupId)}
-                className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl border border-[#E5E0F3] bg-white px-3 py-2 text-xs font-semibold text-[#077D66] hover:border-[#0CA789]"
+                className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl border border-[#E5E0F3] bg-white px-3 py-2 text-xs font-semibold text-[#077D66] hover:border-[#0CA789] whitespace-nowrap"
               >
                 <Plus className="h-3.5 w-3.5 text-[#0CA789]" />
-                Add Like Tile
+                {t.workspace.addLikeTile}
               </button>
 
               <button
                 type="button"
                 onClick={() => setConfirmDeleteGroupId(activeGroup.groupId)}
-                className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl border border-[#C94438]/30 bg-[#FFF2F0] px-3 py-2 text-xs font-semibold text-[#9B2F25] hover:bg-[#FFE3DF]"
+                className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl border border-[#C94438]/30 bg-[#FFF2F0] px-3 py-2 text-xs font-semibold text-[#9B2F25] hover:bg-[#FFE3DF] whitespace-nowrap"
               >
                 <Trash2 className="h-3.5 w-3.5" />
-                Delete Group
+                {t.workspace.deleteGroup}
               </button>
             </div>
           )}
         </div>
       )}
 
-      {/* Action Toolbar (order-3 on mobile below Symbolic Strip, bottom bar of Center Canvas on desktop) */}
+      {/* Action Toolbar */}
       <div className="order-3 lg:order-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#E5E0F3] bg-white px-3 py-2.5 shadow-xs">
         <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
           <button
@@ -1423,7 +1461,9 @@ export const Workspace: React.FC<WorkspaceProps> = ({
             className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-[#EEF4FC] px-3 py-2 text-xs font-semibold text-[#1D4ED8] transition-colors hover:bg-[#DDEAF9] disabled:opacity-45 whitespace-nowrap"
           >
             <Layers className="h-3.5 w-3.5" />
-            {selectedIds.length >= 2 ? `Group (${selectedIds.length})` : 'Group Like Terms'}
+            {selectedIds.length >= 2
+              ? t.workspace.groupSelected(selectedIds.length)
+              : t.workspace.groupLikeTerms}
           </button>
 
           <button
@@ -1433,7 +1473,8 @@ export const Workspace: React.FC<WorkspaceProps> = ({
             className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-[#EAF7F5] px-3 py-2 text-xs font-semibold text-[#077D66] transition-colors hover:bg-[#D5EFEA] disabled:opacity-45 whitespace-nowrap"
           >
             <Sparkles className="h-3.5 w-3.5" />
-            Combine Terms{selectedIds.length > 0 ? ` (${selectedIds.length})` : ''}
+            {t.workspace.combineTerms}
+            {selectedIds.length > 0 ? ` (${selectedIds.length})` : ''}
           </button>
 
           <button
@@ -1447,7 +1488,8 @@ export const Workspace: React.FC<WorkspaceProps> = ({
             }`}
           >
             <Wand2 className="h-3.5 w-3.5" />
-            Match Zero Pairs{zeroPairs.length > 0 ? ` (${zeroPairs.length})` : ''}
+            {t.workspace.matchZeroPairs}
+            {zeroPairs.length > 0 ? ` (${zeroPairs.length})` : ''}
           </button>
 
           <button
@@ -1457,7 +1499,8 @@ export const Workspace: React.FC<WorkspaceProps> = ({
             className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[#D6CEF0] bg-white px-3 py-2 text-xs font-semibold text-[#5943A8] transition-colors hover:bg-[#F7F5FC] disabled:opacity-40 whitespace-nowrap"
           >
             <Scissors className="h-3.5 w-3.5" />
-            Clear Cancelled Tiles{cancelledCount > 0 ? ` (${cancelledCount})` : ''}
+            {t.workspace.clearCancelled}
+            {cancelledCount > 0 ? ` (${cancelledCount})` : ''}
           </button>
         </div>
 
@@ -1473,7 +1516,7 @@ export const Workspace: React.FC<WorkspaceProps> = ({
             }`}
           >
             <CheckSquare className="h-3.5 w-3.5" />
-            Select Multiple
+            {t.workspace.selectMultiple}
           </button>
 
           <button
@@ -1487,7 +1530,7 @@ export const Workspace: React.FC<WorkspaceProps> = ({
             }`}
           >
             <Grid className="h-3.5 w-3.5" />
-            Grid
+            {t.workspace.grid}
           </button>
 
           {!labMode && (
@@ -1496,22 +1539,22 @@ export const Workspace: React.FC<WorkspaceProps> = ({
                 type="button"
                 onClick={onUndo}
                 disabled={!canUndo}
-                aria-label="Undo"
+                aria-label={t.header.undo}
                 className="inline-flex min-h-[38px] items-center gap-1 rounded-xl border border-[#E5E0F3] bg-white px-2.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40 whitespace-nowrap"
               >
                 <Undo2 className="h-3.5 w-3.5" />
-                Undo
+                {t.header.undo}
               </button>
 
               <button
                 type="button"
                 onClick={onRedo}
                 disabled={!canRedo}
-                aria-label="Redo"
+                aria-label={t.header.redo}
                 className="inline-flex min-h-[38px] items-center gap-1 rounded-xl border border-[#E5E0F3] bg-white px-2.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40 whitespace-nowrap"
               >
                 <Redo2 className="h-3.5 w-3.5" />
-                Redo
+                {t.header.redo}
               </button>
             </>
           )}
@@ -1523,7 +1566,7 @@ export const Workspace: React.FC<WorkspaceProps> = ({
               className="inline-flex min-h-[38px] items-center gap-1 rounded-xl border border-[#C94438]/30 bg-[#FFF2F0] px-2.5 py-2 text-xs font-semibold text-[#9B2F25] hover:bg-[#FFE3DF] whitespace-nowrap"
             >
               <Trash2 className="h-3.5 w-3.5" />
-              Delete ({selectedIds.length})
+              {t.workspace.deleteSelected(selectedIds.length)}
             </button>
           )}
 
@@ -1537,7 +1580,7 @@ export const Workspace: React.FC<WorkspaceProps> = ({
             className="inline-flex min-h-[38px] items-center gap-1 rounded-xl border border-[#E5E0F3] bg-white px-2.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40 whitespace-nowrap"
           >
             <RotateCcw className="h-3.5 w-3.5" />
-            Reset
+            {t.workspace.reset}
           </button>
         </div>
       </div>
@@ -1546,36 +1589,36 @@ export const Workspace: React.FC<WorkspaceProps> = ({
       {confirmResetOpen && (
         <div
           role="alertdialog"
-          aria-label="Confirm workspace reset"
+          aria-label={t.workspace.confirmResetAria}
           className="order-3 lg:order-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#EF8748] bg-[#FFF8F3] px-4 py-3 text-sm text-[#39286F]"
         >
-          <span>Clear all tiles from the current workspace?</span>
+          <span>{t.workspace.confirmResetPrompt}</span>
           <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={() => setConfirmResetOpen(false)}
               className="rounded-lg border border-[#E5E0F3] bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
             >
-              Cancel
+              {t.banners.cancel}
             </button>
             <button
               type="button"
               onClick={handleResetConfirm}
               className="rounded-lg bg-[#C94438] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#9B2F25]"
             >
-              Yes, Reset Board
+              {t.workspace.yesResetBoard}
             </button>
           </div>
         </div>
       )}
 
-      {/* Optional Built-in Symbolic Panel (hidden in Lab mode because Right Inspector Panel owns it) */}
+      {/* Optional Built-in Symbolic Panel */}
       {!hideSymbolicPanel && (
         <div className="order-2 lg:order-5 flex flex-col gap-2 rounded-2xl border border-[#E5E0F3] bg-gradient-to-r from-[#F4F0FC] to-white px-4 py-3 sm:px-5 sm:py-3.5">
           <div className="flex flex-col justify-between gap-2.5 sm:flex-row sm:items-center">
             <div>
               <p className="text-xs font-semibold tracking-wide text-[#5943A8]">
-                SYMBOLIC REPRESENTATION
+                {t.workspace.symbolicTitleLegacy}
               </p>
               <div className="mt-1 flex flex-wrap items-baseline gap-3">
                 <span
@@ -1586,7 +1629,7 @@ export const Workspace: React.FC<WorkspaceProps> = ({
                 </span>
                 {rawExpr !== simplifiedExpr && (
                   <span className="font-math text-sm text-slate-600 tabular-nums">
-                    (active tiles: {rawExpr})
+                    ({t.rightPanel.rawPrefix} {rawExpr})
                   </span>
                 )}
               </div>
@@ -1594,19 +1637,21 @@ export const Workspace: React.FC<WorkspaceProps> = ({
 
             <div className="flex flex-wrap items-center gap-2.5 text-xs text-slate-600">
               <span data-testid="active-tile-count" className="font-semibold text-[#39286F]">
-                Active Tiles: {activeCount}
+                {t.rightPanel.activeTiles} {activeCount}
               </span>
               <span aria-hidden="true">·</span>
               <span data-testid="cancelled-tile-count" className="font-medium text-slate-500">
-                Faded Tiles: {cancelledCount}
+                {t.rightPanel.fadedTiles} {cancelledCount}
               </span>
               <span aria-hidden="true">·</span>
-              <span>Zero pairs: {zeroPairs.length}</span>
+              <span>
+                {t.rightPanel.zeroPairs} {zeroPairs.length}
+              </span>
               {groups.length > 0 && (
                 <>
                   <span aria-hidden="true">·</span>
                   <span className="font-medium text-[#5943A8]">
-                    {groups.length} groups
+                    {groups.length} {t.rightPanel.groupsWord}
                   </span>
                 </>
               )}
@@ -1614,7 +1659,7 @@ export const Workspace: React.FC<WorkspaceProps> = ({
                 <>
                   <span aria-hidden="true">·</span>
                   <span className="font-medium text-[#39286F]">
-                    {selectedIds.length} selected
+                    {selectedIds.length} {lang === 'id' ? 'dipilih' : 'selected'}
                   </span>
                 </>
               )}
@@ -1628,7 +1673,7 @@ export const Workspace: React.FC<WorkspaceProps> = ({
                 <span className="inline-block h-2.5 w-3.5 rounded-xs bg-[#0CA789]" aria-hidden="true" />
                 <span className="inline-block h-2.5 w-3.5 rounded-xs bg-[#F6C431]" aria-hidden="true" />
                 <span className="inline-block h-2.5 w-3.5 rounded-xs bg-[#6C4CF6]" aria-hidden="true" />
-                <span>Solid = active positive</span>
+                <span>{t.workspace.solidPosLegend}</span>
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <span
@@ -1639,19 +1684,19 @@ export const Workspace: React.FC<WorkspaceProps> = ({
                   }}
                   aria-hidden="true"
                 />
-                <span>Pale + red stripes = active negative</span>
+                <span>{t.workspace.negStripeLegend}</span>
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <span
                   className="inline-block h-2.5 w-4 rounded-xs border border-dashed border-slate-500/50 bg-[#0CA789]/15"
                   aria-hidden="true"
                 />
-                <span>Faded = cancelled zero pair (not counted)</span>
+                <span>{t.workspace.fadedLegend}</span>
               </span>
             </div>
             {cancelledCount > 0 && (
               <span className="text-[11px] font-medium text-[#5943A8]">
-                Use Undo to reactivate or Clear Cancelled Tiles to remove faded history.
+                {t.workspace.undoOrClearHint}
               </span>
             )}
           </div>

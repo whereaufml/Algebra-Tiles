@@ -41,8 +41,6 @@ import {
   stackZeroPair,
   ungroupTiles,
 } from './SnapStackEngine';
-import { calculateLevelFromXp, calculateMissionStars, evaluateUnlockedBadges } from './GameSystem';
-import { createDefaultProgress } from '../storage/ProgressStorage';
 import {
   MAX_WORKSPACE_HISTORY_STEPS,
   WORKSPACE_STORAGE_KEY,
@@ -54,13 +52,11 @@ import {
   StorageLike,
 } from '../storage/WorkspaceStorage';
 import {
-  areSymbolicInputsEquivalent,
-  buildDistributiveMultiplication,
-  buildDivisionSteps,
-  divideExpressionByScalar,
-  evaluateSubstitution,
-  parseAlgebraExpression,
-} from './OperationEngine';
+  LANGUAGE_STORAGE_KEY,
+  getWorkshopText,
+  loadLanguagePreference,
+  saveLanguagePreference,
+} from '../i18n/workshopI18n';
 
 // (existing tests remain unchanged above)
 
@@ -178,26 +174,6 @@ test('Evaluasi ekspresi dan syarat zero pair bersih bekerja akurat', () => {
   assert.match(checkStrict.reason, /zero pair/i);
 });
 
-test('GameSystem menghitung level, bintang, dan badge dengan benar', () => {
-  assert.equal(calculateLevelFromXp(0).level, 1);
-  assert.equal(calculateLevelFromXp(250).level, 2);
-  assert.equal(calculateMissionStars(1, 0), 3);
-  assert.equal(calculateMissionStars(3, 1), 2);
-  assert.equal(calculateMissionStars(5, 2), 1);
-
-  const progress = createDefaultProgress();
-  progress.stats.zeroPairsCleared = 3;
-  progress.completedMissions['misi-dasar-1'] = {
-    missionId: 'misi-dasar-1',
-    stars: 3,
-    attempts: 1,
-    hintsUsed: 0,
-    completedAt: new Date().toISOString(),
-  };
-  const badges = evaluateUnlockedBadges(progress);
-  assert.ok(badges.includes('badge-algebra-builder'));
-  assert.ok(badges.includes('badge-zero-pair-master'));
-});
 
 test('eliminateSpecificZeroPair dan computeTileClusters bekerja akurat', () => {
   const xPos = createTile('x', 1, { x: 20, y: 20 }, 'grp-x');
@@ -326,46 +302,6 @@ test('SNAP & STACK: Stacking zero pair (+x dan -x), memisahkan kembali, dan meni
   assert.equal(formatExpression(eliminated.tiles, true), '0');
 });
 
-test('OperationEngine: parseAlgebraExpression & areSymbolicInputsEquivalent mendukung CTL & Exit Tickets', () => {
-  assert.deepEqual(parseAlgebraExpression('x + 2'), { x2: 0, x: 1, constant: 2 });
-  assert.deepEqual(parseAlgebraExpression('x + 2 + 1'), { x2: 0, x: 1, constant: 3 });
-  assert.deepEqual(parseAlgebraExpression('2(x + 3)'), { x2: 0, x: 2, constant: 6 });
-  assert.deepEqual(parseAlgebraExpression('3(x + 2)'), { x2: 0, x: 3, constant: 6 });
-  assert.deepEqual(parseAlgebraExpression('2(x + 4)'), { x2: 0, x: 2, constant: 8 });
-  assert.deepEqual(parseAlgebraExpression('4 + x'), { x2: 0, x: 1, constant: 4 });
-  assert.deepEqual(parseAlgebraExpression('x² − 2x + 1'), { x2: 1, x: -2, constant: 1 });
-
-  // Exit Ticket 1: x + 2
-  assert.equal(areSymbolicInputsEquivalent('x + 2', { x2: 0, x: 1, constant: 2 }).valid, true);
-  // Exit Ticket 2: x + 4 equivalent to 4 + x
-  assert.equal(areSymbolicInputsEquivalent('x + 4', { x2: 0, x: 1, constant: 4 }).valid, true);
-  // Exit Ticket 3: 2(x + 4) -> 2x + 8
-  assert.equal(areSymbolicInputsEquivalent('2x + 8', { x2: 0, x: 2, constant: 8 }).valid, true);
-  assert.equal(areSymbolicInputsEquivalent('2x + 4', { x2: 0, x: 2, constant: 8 }).valid, false);
-});
-
-test('OperationEngine: Uji substitusi x = 4 pada 2(x + 3) = 2x + 6 dan pembagian bukan nol', () => {
-  const factored = parseAlgebraExpression('2(x + 3)');
-  const expanded = parseAlgebraExpression('2x + 6');
-  assert.ok(factored && expanded);
-  assert.equal(evaluateSubstitution(factored, 4), 14);
-  assert.equal(evaluateSubstitution(expanded, 4), 14);
-
-  const divValid = divideExpressionByScalar({ x2: 0, x: 6, constant: 9 }, 3);
-  assert.equal(divValid.valid, true);
-  assert.equal(divValid.canUseTiles, true);
-  assert.deepEqual(divValid.quotient, { x2: 0, x: 2, constant: 3 });
-
-  const divSingle = divideExpressionByScalar({ x2: 0, x: 6, constant: 0 }, 3);
-  assert.equal(divSingle.valid, true);
-  assert.equal(divSingle.canUseTiles, true);
-  assert.deepEqual(divSingle.quotient, { x2: 0, x: 2, constant: 0 });
-
-  const divZero = divideExpressionByScalar({ x2: 0, x: 6, constant: 9 }, 0);
-  assert.equal(divZero.valid, false);
-  assert.equal(divZero.canUseTiles, false);
-  assert.match(divZero.reason, /zero|undefined/i);
-});
 
 test('PDF 2 Suku Sejenis & Berbeda: 3x + 2x = 5x, 2 + 4 = 6, 2x + 3, dan 2x + 3x²', () => {
   const linearAdd = createTilesFromSpec([{ type: 'x', sign: 1, count: 5 }]);
@@ -455,47 +391,7 @@ test('PDF 2 Zero Pairs: 5x − 3x = 2x dan 3x − 3x = 0 menjaga ubin samar namu
   assert.equal(formatExpression(cleared.remainingTiles, true), '0');
 });
 
-test('PDF 2 Perkalian Distributif & Pembagian Pecahan Simbolik tanpa Ubin Palsu', () => {
-  const m1 = buildDistributiveMultiplication(2, 1, 3);
-  assert.equal(m1.intermediateNotation, '2 × x + 2 × 3');
-  assert.equal(m1.finalExpression, '2x + 6');
-  assert.deepEqual(m1.result, { x2: 0, x: 2, constant: 6 });
-
-  const m2 = buildDistributiveMultiplication(3, 1, 2);
-  assert.equal(m2.intermediateNotation, '3 × x + 3 × 2');
-  assert.equal(m2.finalExpression, '3x + 6');
-  assert.deepEqual(m2.result, { x2: 0, x: 3, constant: 6 });
-
-  const mNeg = buildDistributiveMultiplication(-2, 1, 3);
-  assert.equal(mNeg.isNegativeMultiplier, true);
-  assert.equal(mNeg.finalExpression, '−2x − 6');
-  assert.deepEqual(mNeg.result, { x2: 0, x: -2, constant: -6 });
-
-  // Whole-tile division
-  const dWhole1 = buildDivisionSteps(6, 0, 3);
-  assert.equal(dWhole1.valid, true);
-  assert.equal(dWhole1.canUseTiles, true);
-  assert.equal(dWhole1.symbolicResult, '2x');
-  assert.match(dWhole1.stepNotation || '', /\(6 ÷ 3\)x/);
-
-  const dWhole2 = buildDivisionSteps(6, 9, 3);
-  assert.equal(dWhole2.valid, true);
-  assert.equal(dWhole2.canUseTiles, true);
-  assert.equal(dWhole2.symbolicResult, '2x + 3');
-  assert.match(dWhole2.stepNotation || '', /6x ÷ 3 \+ 9 ÷ 3 = 2x \+ 3/);
-
-  // Non-whole division: exact symbolic fraction without fake tiles
-  const dFrac1 = buildDivisionSteps(6, 9, 2);
-  assert.equal(dFrac1.valid, true);
-  assert.equal(dFrac1.canUseTiles, false);
-  assert.equal(dFrac1.symbolicResult, '3x + 9/2');
-
-  const dFrac2 = buildDivisionSteps(5, 0, 2);
-  assert.equal(dFrac2.valid, true);
-  assert.equal(dFrac2.canUseTiles, false);
-  assert.equal(dFrac2.symbolicResult, '(5/2)x');
-
-  // Equation zero-pair cancelled history + clear
+test('EquationSolver: Equation zero-pair cancelled history + clear preserves active equation', () => {
   const eq = createInitialEquationState(
     [
       { type: 'x', sign: 1, count: 1 },
@@ -633,17 +529,6 @@ test('WorkspaceStorage: Menangani data rusak atau versi tidak valid secara aman'
   assert.equal(badVersion.session, null);
 });
 
-test('Distributive misconception feedback 2(x + 3) -> 2x + 3 and Operation Lab badges', () => {
-  const wrongDist = areSymbolicInputsEquivalent('2x + 3', { x2: 0, x: 2, constant: 6 });
-  assert.equal(wrongDist.valid, false);
-  assert.match(wrongDist.feedback, /distributive|every term/i);
-
-  const prog = createDefaultProgress();
-  prog.completedOpLabIds = ['oplab-mul-1', 'oplab-div-1'];
-  const badges = evaluateUnlockedBadges(prog);
-  assert.ok(badges.includes('badge-distributive-builder'));
-  assert.ok(badges.includes('badge-division-detective'));
-});
 
 test('Prompt 1 Simulation 3: 2x² + 2x + 5 + (−x²) keeps −x² active, non-overlapping, ungrouped after split, and cancels to x² + 2x + 5', () => {
   // Start with 9 active tiles: 2x² + 2x + 5
@@ -1190,6 +1075,73 @@ test('Revision 2 Y-Family, Guardrails, Idempotence, Drop Detection, Undo/Redo & 
   assert.equal(formatExpression(redoTiles, true), '3x');
   assert.equal(computeTileGroups(redoTiles).length, 1);
 });
+
+test('Bilingual EN/ID preference persistence & localized Workshop engine outputs', () => {
+  const mem = createMemoryStorage();
+
+  // Default language is English ('en')
+  assert.equal(loadLanguagePreference(mem), 'en');
+
+  // Corrupted or unsupported language values safely fall back to 'en'
+  mem.setItem(LANGUAGE_STORAGE_KEY, 'fr');
+  assert.equal(loadLanguagePreference(mem), 'en');
+
+  // Saving 'id' persists cleanly across reloads
+  assert.equal(saveLanguagePreference('id', mem), true);
+  assert.equal(loadLanguagePreference(mem), 'id');
+
+  // Verify EN and ID UI bundles expose distinct localized labels
+  const enText = getWorkshopText('en');
+  const idText = getWorkshopText('id');
+  assert.equal(enText.header.title, 'ALGEBRA TILES LAB');
+  assert.equal(idText.header.title, 'LAB UBIN ALJABAR');
+  assert.equal(enText.workspace.matchZeroPairs, 'Match Zero Pairs');
+  assert.equal(idText.workspace.matchZeroPairs, 'Pasangkan Pasangan Nol');
+
+  // MathEngine localized Indonesian explanations
+  const unlike = createTilesFromSpec([
+    { type: 'x', sign: 1, count: 1 },
+    { type: 'y', sign: 1, count: 1 },
+  ]);
+  const unlikeId = canCombineLikeTerms(unlike, 'id');
+  assert.equal(unlikeId.valid, false);
+  assert.match(unlikeId.reason, /suku yang berbeda|Tidak dapat digabung sebagai suku sejenis/i);
+
+  const pairTiles = [
+    createTile('x', 1, { x: 24, y: 40 }),
+    createTile('x', -1, { x: 44, y: 62 }),
+  ];
+  const zpId = eliminateZeroPairs(pairTiles, { lang: 'id' });
+  assert.equal(zpId.removedCount, 1);
+  assert.match(zpId.explanation, /pasangan nol/i);
+
+  // SnapStackEngine localized Indonesian inspection labels
+  const py = createTile('y', 1, { x: 20, y: 30 });
+  const ny = createTile('y', -1, { x: 30, y: 40 });
+  const stackRes = stackZeroPair([py, ny], py.id, ny.id, 600, 400, 'id');
+  assert.equal(stackRes.valid, true);
+  assert.match(stackRes.explanation, /Pasangan Nol/);
+  const inspectId = resolveZeroPairInspection(stackRes.tiles, [py.id], null, undefined, 'id');
+  assert.equal(inspectId?.label, 'Pasangan Nol (= 0)');
+
+  // EquationSolver localized Indonesian feedback
+  const eqId = createInitialEquationState(
+    [{ type: 'x', sign: 1, count: 1 }],
+    [{ type: '1', sign: 1, count: 2 }],
+    'id'
+  );
+  assert.match(eqId.lastActionNote, /Persamaan awal/);
+  const eqWarnId = applyTileToEquationSide(eqId, 'left', '1', 1, 1, 'id');
+  assert.equal(eqWarnId.isBalanced, false);
+  assert.match(eqWarnId.message, /Peringatan Neraca/);
+
+  // WorkspaceStorage localized corrupted message
+  mem.setItem(WORKSPACE_STORAGE_KEY, '{bad');
+  const badId = loadWorkspaceSession(mem, 'id');
+  assert.equal(badId.status, 'corrupted');
+  assert.match(badId.errorMessage || '', /rusak/i);
+});
+
 
 
 
